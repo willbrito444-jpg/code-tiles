@@ -16,8 +16,28 @@ const ls = { get(k, d) { try { const v = localStorage.getItem(k); return v === n
 
 let sb = null, me = null, token = null;
 function client() {
-  if (!sb && window.supabase) sb = window.supabase.createClient(SUPABASE.url, SUPABASE.key, { realtime: { params: { eventsPerSecond: 20 } } });
+  if (!sb && window.supabase) {
+    sb = window.supabase.createClient(SUPABASE.url, SUPABASE.key, { realtime: { params: { eventsPerSecond: 20 } } });
+    // the library quietly refreshes the session about once an hour. without this the
+    // token captured at load goes stale, and on a tab left open past that every
+    // authenticated write - scores included - fails with nothing said
+    try {
+      sb.auth.onAuthStateChange((ev, session) => {
+        token = session ? session.access_token : null;
+        if (token) flushRuns();
+      });
+    } catch (e) {}
+  }
   return sb;
+}
+// the session the library holds is the truth; ours can be an hour behind it
+async function freshToken() {
+  const c = client(); if (!c || !token) return token;
+  try {
+    const { data } = await c.auth.getSession();
+    if (data && data.session) token = data.session.access_token;
+  } catch (e) {}
+  return token;
 }
 const headers = () => ({ apikey: SUPABASE.key, Authorization: 'Bearer ' + (token || SUPABASE.key) });
 const jhead = () => ({ ...headers(), 'Content-Type': 'application/json' });
@@ -307,16 +327,67 @@ async function fetchBoard(mode, tab) {
   if (!r.ok) throw new Error('board ' + r.status);
   const rows = await r.json(); cache[k] = { t: Date.now(), rows }; return rows;
 }
-function logRun(mode, sc, ms) {
-  if (!me || !token || sc < (LOG_MIN[mode] || 0)) return null;
-  for (const k in cache) delete cache[k];
-  const body = { user_id: me.id, username: me.username, mode, score: sc, misses: ms };
-  if (MP && MP.cfg && MP.cfg.quick && MP.code && MP.active) { body.match_id = MP.code; body.round = MP.round; }
-  return fetch(SUPABASE.url + '/rest/v1/scores', {
-    method: 'POST', headers: { ...jhead(), Prefer: 'return=minimal' },
-    body: JSON.stringify(body)
-  }).then(r => r.ok ? 'ok' : 'fail').catch(() => 'fail');
+// Runs are kept here from the moment they end until the server has them, so a flat
+// battery, a dead tunnel or an expired token costs you the send, never the run.
+const PEND_KEY = 'codeTilesPending';
+const PEND_MAX = 60, PEND_KEEP_MS = 7 * 864e5;
+let pend = [];
+try { pend = JSON.parse(ls.get(PEND_KEY, '[]')) || []; } catch (e) { pend = []; }
+if (!Array.isArray(pend)) pend = [];
+// anything still unsent after a week is not going to send
+pend = pend.filter(r => r && r.created_at && Date.now() - Date.parse(r.created_at) < PEND_KEEP_MS);
+function pendSave() {
+  if (pend.length > PEND_MAX) pend = pend.slice(-PEND_MAX);
+  ls.set(PEND_KEY, JSON.stringify(pend));
 }
+function logRun(mode, sc, ms) {
+  if (!me || sc < (LOG_MIN[mode] || 0)) return null;
+  for (const k in cache) delete cache[k];
+  // the run carries its own clock: a resend tomorrow still belongs to today's board
+  const row = { user_id: me.id, username: me.username, mode, score: sc, misses: ms,
+    created_at: new Date().toISOString() };
+  if (MP && MP.cfg && MP.cfg.quick && MP.code && MP.active) { row.match_id = MP.code; row.round = MP.round; }
+  pend.push(row); pendSave();
+  return flushRuns().then(() => pend.indexOf(row) < 0 ? 'ok' : 'queued');
+}
+// a send that threw may still have landed, so ask before resending it
+async function runLanded(row) {
+  try {
+    const r = await fetch(SUPABASE.url + '/rest/v1/scores?select=id&user_id=eq.' + row.user_id +
+      '&mode=eq.' + row.mode + '&score=eq.' + row.score +
+      '&created_at=eq.' + encodeURIComponent(row.created_at), { headers: headers() });
+    return r.ok && (await r.json()).length > 0;
+  } catch (e) { return false; }
+}
+let flushing = false;
+async function flushRuns() {
+  if (flushing || !token || !me) return;
+  // runs belonging to whoever was signed in before wait for them to come back
+  const mine = pend.filter(r => r.user_id === me.id);
+  if (!mine.length) return;
+  flushing = true;
+  try {
+    for (const row of mine) {
+      let done = false;
+      try {
+        const r = await fetch(SUPABASE.url + '/rest/v1/scores', {
+          method: 'POST', headers: { ...jhead(), Prefer: 'return=minimal' }, body: JSON.stringify(row) });
+        if (r.ok) done = true;
+        else if (r.status === 401 || r.status === 403) { await freshToken(); }
+        else done = await runLanded(row);
+      } catch (e) { done = await runLanded(row); }
+      if (!done) break;   // keep the order, and stop pushing at a wall
+      const i = pend.indexOf(row); if (i >= 0) pend.splice(i, 1);
+      pendSave();
+      for (const k in cache) delete cache[k];
+    }
+  } finally { flushing = false; }
+}
+// every way back from a bad patch: the network returning, the tab coming forward,
+// and a slow tick for the case where neither ever fires
+addEventListener('online', () => flushRuns());
+document.addEventListener('visibilitychange', () => { if (!document.hidden) flushRuns(); });
+setInterval(() => { if (pend.length) flushRuns(); }, 30000);
 function LB_HTML(body) {
   const tabs = '<div class="tabs">' + [['day', 'today'], ['week', 'this week'], ['all', 'all time']].map(t => '<button data-tab="' + t[0] + '"' + (lbTab === t[0] ? ' class="on"' : '') + '>' + t[1] + '</button>').join('') + '</div>';
   return '<div id="lb"><button class="lbt" id="lbopen">leaderboard <span>' + DURATION + 's mode ›</span></button>' + tabs + '<div id="lbbody">' + (body || '') + '</div></div>';
@@ -901,6 +972,7 @@ async function loadSession() {
   const rows = r.ok ? await r.json() : [];
   if (!rows.length) { await c.auth.signOut(); token = null; return false; }
   me = { id: rows[0].id, username: rows[0].username };
+  flushRuns();   // anything stranded by a previous visit goes up now
   return true;
 }
 function loginScreen(err, mode) {
@@ -1089,9 +1161,13 @@ function soloResult(pb, logging) {
   bindModes(); setMode(DURATION);
   if (logging) logging.then(r => {
     const el = $('logst'); if (!el) return;
-    el.innerHTML = r === 'ok' ? '<span class="ok">added to the leaderboard \u2713</span>' : '<span class="err">couldn\'t log that run</span>';
+    // a run that has not gone yet is not a run that is lost: say so
+    el.innerHTML = r === 'ok' ? '<span class="ok">added to the leaderboard \u2713</span>'
+      : '<span class="warn">saved \u2014 it goes up as soon as you are back online</span>';
     if (r === 'ok') renderLb();
   });
+  // never leave the spinner running: with no account there is nothing to log to
+  else if (worth) { const el = $('logst'); if (el) el.innerHTML = '<span class="warn">sign in to put runs on the board</span>'; }
 }
 
 /* ================= MULTIPLAYER ================= */
