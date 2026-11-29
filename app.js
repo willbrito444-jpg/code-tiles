@@ -607,6 +607,44 @@ async function sendRequest(name) {
   return out;
 }
 async function acceptRequest(id) { await rpc('accept_friend_request', { req_from: id }); }
+// what you can do about this person, from their own profile
+function friendBtn(id, who) {
+  if (!me || id === me.id) return '';
+  if (friends.some(f => f.id === id)) return '<div class="pfr"><span class="ok">\u2713 friends</span></div>';
+  if (reqs.some(r => r.direction === 'in' && r.other_id === id)) {
+    return '<div class="pfr"><button class="primary" id="pfacc">Accept friend request</button></div>';
+  }
+  if (reqs.some(r => r.direction === 'out' && r.other_id === id)) {
+    return '<div class="pfr"><span class="waiting">request sent \u2014 waiting for them</span></div>';
+  }
+  return '<div class="pfr"><button class="primary" id="pfadd">+ Add friend</button></div>';
+}
+function bindFriendBtn(id, who) {
+  const add = $('pfadd');
+  if (add) add.onclick = async () => {
+    add.disabled = true; add.textContent = 'sending\u2026';
+    try {
+      await sendRequest(who);
+      pingUser(id, 'friendreq');
+      await loadFriends();
+      const box = add.parentNode;
+      if (box) box.innerHTML = '<span class="waiting">request sent \u2014 waiting for them</span>';
+    } catch (e) {
+      add.disabled = false; add.textContent = '+ Add friend';
+      const box = add.parentNode;
+      if (box) box.insertAdjacentHTML('beforeend', '<span class="err">' + esc(e && e.message ? e.message : 'could not send that') + '</span>');
+    }
+  };
+  const acc = $('pfacc');
+  if (acc) acc.onclick = async () => {
+    acc.disabled = true; acc.textContent = 'accepting\u2026';
+    await acceptRequest(id);
+    pingUser(id, 'friendok');
+    await loadFriends();
+    const box = acc.parentNode;
+    if (box) box.innerHTML = '<span class="ok">\u2713 friends</span>';
+  };
+}
 async function declineRequest(id, dir) {
   const q = dir === 'in' ? 'from_id=eq.' + id + '&to_id=eq.' + me.id : 'from_id=eq.' + me.id + '&to_id=eq.' + id;
   await fetch(SUPABASE.url + '/rest/v1/friend_requests?' + q, { method: 'DELETE', headers: headers() });
@@ -758,7 +796,9 @@ async function playerScreen(id, name) {
         '<div class="pstat"><span class="k">runs</span><b>' + (p.games | 0) + '</b><span class="v">logged</span></div>' +
       '</div>' + hh +
       '<p>joined ' + fmtJoined(p.joined) + ' · plays with <b>' + esc(themeName(p.theme)) + '</b> tiles and the <b>' + esc(soundName(p.sound)) + '</b> sound</p>' +
+      friendBtn(id, who) +
       '<button class="ghost" id="bk">Back</button>', true);
+    bindFriendBtn(id, who);
     $('bk').onclick = () => { profBack = null; back(); };
   } catch (e) {
     show('<h1>' + esc(name || '') + '</h1><p>Could not load that profile.</p><button class="ghost" id="bk">Back</button>', true);
