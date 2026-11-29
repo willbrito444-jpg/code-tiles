@@ -654,4 +654,5 @@ ol.bb li[data-prof]:hover { outline:1px solid rgba(92,200,255,.35); }
 #lb .tabs.lbm button { font-size:11px; padding:5px 0; letter-spacing:.2px; }
 #lb .tabs.lbm button.on { color:#06111a; background:var(--gold); border-color:var(--gold); }
 /* "any" in quick match: the default, and the one that finds a game soonest */
-.anynote { font-size:11px; color:var(--dim); font-style:italic; margin:6px 0 0; }
+.anynote { font-size:11px; color:var(--dim); font-style:italic; margin:6px 0 0;
+  flex:1 0 100%; text-align:center; }   /* its own line under Find, not beside it */
