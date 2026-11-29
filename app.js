@@ -1177,16 +1177,15 @@ function home() {
   $('mpbar').style.display = 'none';
   show('<div id="topbar">' + topbarInner() + '</div>' +
     '<div id="mecard" title="customise your banner and badges">' + meCardHTML() + '</div>' +
-    '<h1 class="hero">Code Tiles</h1><div id="mascot"></div>' +
-    // the chat sits level with the modes and the buttons under them
-    '<div class="cols"><div class="colmain">' + MODES_HTML +
+    '<h1 class="hero">Code Tiles</h1><div id="mascot"></div>' + MODES_HTML +
     '<p>Hit as many tiles as you can before the clock runs out. Press the key for the <b>lowest</b> tile\'s lane.</p>' +
-    '<div class="row"><button class="primary" id="go">Start</button><button class="ghost" id="mp">\ud83c\udfdf\ufe0f Join / create a lobby</button></div>' +
+    '<div class="row"><button class="primary" id="go">Start</button><button class="ghost" id="mp">\ud83c\udfdf\uFE0F Join / create a lobby</button></div>' +
     '<div class="row"><button class="ghost" id="duel">\ud83e\udd4a 1v1</button><button class="ghost" id="duel2">\u2694\uFE0F 2v2</button></div>' +
     '<div class="row"><button class="ghost" id="sett">\u2699\uFE0F Settings</button><button class="ghost" id="frs">\uD83D\uDC65 Friends' +
       (reqs.filter(r => r.direction === 'in').length ? '<span class="alert">!</span>' : '') + '</button></div>' +
-    '</div><div class="colside">' + GCHAT_HTML() + '</div></div>' +
-    KEYS_HTML() + LB_HTML() +
+    KEYS_HTML() +
+    // board and chat are much the same size, so they pair up side by side
+    '<div class="homerow">' + LB_HTML() + GCHAT_HTML() + '</div>' +
     '<p>Signed in as <b>' + esc(me ? me.username : '') + '</b> \u00b7 <a href="#" id="out" style="color:var(--dim)">sign out</a><br>' +
     'A wrong key <b style="color:#bfe8ff">freezes you</b>: 0.5s / 1s / 1s \u00b7 <kbd>Space</kbd> start \u00b7 <kbd>R</kbd> restart \u00b7 <kbd>Esc</kbd> home<br>' +
     'New here? <a href="#" id="tut" style="color:var(--acc)">run the tutorial</a></p>', true);
