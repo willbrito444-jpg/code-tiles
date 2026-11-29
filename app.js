@@ -312,7 +312,8 @@ function draw() {
 }
 
 /* ---------- scores ---------- */
-let lbTab = ls.get('codeTilesLbTab', 'day'), lbReq = 0;
+// the board opens on all time; a tab you pick holds until you reload
+let lbTab = 'all', lbReq = 0;
 // which mode's table the widget is showing; follows the mode you pick to play
 let lbMode = +ls.get('codeTilesMode', 20) || 20;
 const cache = {};
@@ -560,7 +561,7 @@ document.addEventListener('click', e => {
   const lm = e.target.closest('#lb button[data-lm]');
   if (lm) { lbMode = +lm.dataset.lm; renderLb(); field.focus(); return; }
   const b = e.target.closest('#lb button[data-tab]');
-  if (!b) return; lbTab = b.dataset.tab; ls.set('codeTilesLbTab', lbTab); renderLb(); field.focus();
+  if (!b) return; lbTab = b.dataset.tab; renderLb(); field.focus();
 });
 
 /* ---------- modes ---------- */
