@@ -383,11 +383,116 @@ async function flushRuns() {
     }
   } finally { flushing = false; }
 }
+/* ---------- a tab left open picks up a new build when you come back ---------- */
+// The file's own ETag is the version: nothing extra to publish, nothing to remember
+// on deploy. A HEAD costs about 20ms and downloads nothing.
+let buildTag = null, hiddenSince = 0;
+const reloadedFor = ls.get('codeTilesReloadedFor', '');
+async function buildId() {
+  try {
+    const r = await fetch('app.js', { method: 'HEAD', cache: 'no-store' });
+    return r.headers.get('etag') || r.headers.get('last-modified');
+  } catch (e) { return null; }
+}
+buildId().then(id => { buildTag = id; });
+// only when nothing is in flight: never mid-run, mid-lobby, mid-tutorial, or
+// over something half-typed
+function safeToReload() {
+  if (running || started || TUTOR || PRACTICE) return false;
+  if (MP && (MP.code || MP.party || MP.phase !== 'none')) return false;
+  const a = document.activeElement;
+  if (a && /^(INPUT|TEXTAREA)$/.test(a.tagName) && a.value) return false;
+  return true;
+}
+document.addEventListener('visibilitychange', async () => {
+  if (document.hidden) { hiddenSince = Date.now(); return; }
+  if (!hiddenSince || Date.now() - hiddenSince < 60000) return;   // a flick between tabs is not "away"
+  const id = await buildId();
+  if (!id || !buildTag || id === buildTag) return;
+  if (id === reloadedFor) return;   // already came back for this one: do not loop
+  if (!safeToReload()) return;
+  ls.set('codeTilesReloadedFor', id);
+  location.reload();
+});
+
 // every way back from a bad patch: the network returning, the tab coming forward,
 // and a slow tick for the case where neither ever fires
 addEventListener('online', () => flushRuns());
 document.addEventListener('visibilitychange', () => { if (!document.hidden) flushRuns(); });
 setInterval(() => { if (pend.length) flushRuns(); }, 30000);
+/* ---------- global chat ---------- */
+// History lives in the chat table, delivery rides a broadcast channel. Two paths
+// for one message, but it means walking in at a quiet moment still shows the room
+// instead of an empty box.
+const GCHAT_MAX = 80, GCHAT_GAP = 1500;
+let gchat = [], gch = null, gchatDraft = '', gchatLast = 0;
+function gchatLines() {
+  if (!gchat.length) return '<div class="empty">nobody has said anything yet</div>';
+  return gchat.map(m => '<div class="m"><b class="pname"' +
+    (m.uid ? ' data-prof="' + m.uid + '" data-pn="' + esc(m.name) + '"' : '') +
+    '>' + esc(m.name) + '</b> ' + esc(m.text) + '</div>').join('');
+}
+function GCHAT_HTML() {
+  return '<div class="chat gchat"><h4>GLOBAL CHAT</h4><div class="log" id="gclog">' + gchatLines() + '</div>' +
+    '<form id="gcform"><input id="gcin" maxlength="160" placeholder="say something\u2026" autocomplete="off">' +
+    '<button type="submit">send</button></form></div>';
+}
+function gchatDraw() {
+  const log = $('gclog'); if (!log) return;
+  log.innerHTML = gchatLines(); log.scrollTop = log.scrollHeight;
+}
+function gchatPush(m) {
+  gchat.push(m);
+  if (gchat.length > GCHAT_MAX) gchat = gchat.slice(-GCHAT_MAX);
+  gchatDraw();
+}
+async function loadGchat() {
+  try {
+    const r = await fetch(SUPABASE.url + '/rest/v1/chat?select=user_id,username,body&order=created_at.desc&limit=40',
+      { headers: headers() });
+    if (!r.ok) return;
+    gchat = (await r.json()).reverse().map(x => ({ uid: x.user_id, name: x.username, text: x.body }));
+    gchatDraw();
+  } catch (e) {}
+}
+// one channel for the whole session, so what was said while you were playing is
+// there when you come back to the home screen
+function gchatStart() {
+  const c = client(); if (!c || gch) return;
+  gch = c.channel('global-chat', { config: { broadcast: { self: false } } });
+  gch.on('broadcast', { event: 'say' }, ({ payload }) => {
+    if (payload && payload.text) {
+      gchatPush({ uid: payload.uid, name: payload.name, text: String(payload.text).slice(0, 160) });
+    }
+  }).subscribe();
+  loadGchat();
+}
+function bindGchat() {
+  const f = $('gcform'); if (!f) return;
+  const i = $('gcin');
+  i.value = gchatDraft || '';
+  i.oninput = () => { gchatDraft = i.value; };
+  f.onsubmit = async e => {
+    e.preventDefault();
+    const t = (i.value || '').trim().slice(0, 160);
+    if (!t || !me) return;
+    if (Date.now() - gchatLast < GCHAT_GAP) return;   // one at a time
+    gchatLast = Date.now();
+    i.value = ''; gchatDraft = '';
+    gchatPush({ uid: me.id, name: me.username, text: t });   // self:false, so show my own
+    if (gch) {
+      try { gch.send({ type: 'broadcast', event: 'say', payload: { uid: me.id, name: me.username, text: t } }); }
+      catch (err) {}
+    }
+    try {
+      await fetch(SUPABASE.url + '/rest/v1/chat', { method: 'POST',
+        headers: { ...jhead(), Prefer: 'return=minimal' },
+        body: JSON.stringify({ user_id: me.id, username: me.username, body: t }) });
+    } catch (err) {}
+  };
+  gchatDraw();
+}
+
 function LB_HTML(body) {
   const tabs = '<div class="tabs">' + [['day', 'today'], ['week', 'this week'], ['all', 'all time']].map(t => '<button data-tab="' + t[0] + '"' + (lbTab === t[0] ? ' class="on"' : '') + '>' + t[1] + '</button>').join('') + '</div>';
   return '<div id="lb"><button class="lbt" id="lbopen">leaderboard <span>' + DURATION + 's mode ›</span></button>' + tabs + '<div id="lbbody">' + (body || '') + '</div></div>';
@@ -1010,7 +1115,7 @@ function loginScreen(err, mode) {
         const rows = r.ok ? await r.json() : [];
         me = rows.length ? { id: rows[0].id, username: rows[0].username } : { id: data.session.user.id, username: u };
       }
-      startPresence(); await loadFriends(); home();
+      startPresence(); gchatStart(); await loadFriends(); home();
       // a new account has never seen the keys, let alone a duel
       if (mode === 'up') TUT.start();
     } catch (e) { loginScreen(e && e.message ? e.message : 'That did not work.', mode); }
@@ -1032,12 +1137,15 @@ function home() {
   $('mpbar').style.display = 'none';
   show('<div id="topbar">' + topbarInner() + '</div>' +
     '<div id="mecard" title="customise your banner and badges">' + meCardHTML() + '</div>' +
-    '<h1 class="hero">Code Tiles</h1><div id="mascot"></div>' + MODES_HTML +
+    '<h1 class="hero">Code Tiles</h1><div id="mascot"></div>' +
+    // the chat sits level with the modes and the buttons under them
+    '<div class="cols"><div class="colmain">' + MODES_HTML +
     '<p>Hit as many tiles as you can before the clock runs out. Press the key for the <b>lowest</b> tile\'s lane.</p>' +
     '<div class="row"><button class="primary" id="go">Start</button><button class="ghost" id="mp">\ud83c\udfdf\ufe0f Join / create a lobby</button></div>' +
     '<div class="row"><button class="ghost" id="duel">\ud83e\udd4a 1v1</button><button class="ghost" id="duel2">\u2694\uFE0F 2v2</button></div>' +
     '<div class="row"><button class="ghost" id="sett">\u2699\uFE0F Settings</button><button class="ghost" id="frs">\uD83D\uDC65 Friends' +
       (reqs.filter(r => r.direction === 'in').length ? '<span class="alert">!</span>' : '') + '</button></div>' +
+    '</div><div class="colside">' + GCHAT_HTML() + '</div></div>' +
     KEYS_HTML() + LB_HTML() +
     '<p>Signed in as <b>' + esc(me ? me.username : '') + '</b> \u00b7 <a href="#" id="out" style="color:var(--dim)">sign out</a><br>' +
     'A wrong key <b style="color:#bfe8ff">freezes you</b>: 0.5s / 1s / 1s \u00b7 <kbd>Space</kbd> start \u00b7 <kbd>R</kbd> restart \u00b7 <kbd>Esc</kbd> home<br>' +
@@ -1052,6 +1160,7 @@ function home() {
   $('mecard').onclick = () => profileScreen();
   $('out').onclick = e => { e.preventDefault(); signOut(); };
   bindModes(); bindKeys(); bindTopbar(); setMode(DURATION); hud(); draw();
+  bindGchat();
   loadOgLeft().then(refreshTopbar);
   // your own box, live: a rank can move while you are on another screen
   loadMyProfile().then(() => { const el = $('mecard'); if (el) el.innerHTML = meCardHTML(); });
@@ -2326,7 +2435,7 @@ show('<h1 class="hero">Code Tiles</h1><div class="waiting">loading\u2026</div>',
   if (!window.supabase) { show('<h1>Offline</h1><p>Could not reach the server. Reload to try again.</p>'); return; }
   const ok = await loadSession();
   if (!ok) return loginScreen('', 'in');
-  startPresence(); await loadFriends(); await loadMyProfile();
+  startPresence(); gchatStart(); await loadFriends(); await loadMyProfile();
   if (/[?&]preview\b/.test(location.search)) return practiceMenu();
   home();
 })();
