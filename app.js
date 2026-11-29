@@ -1406,7 +1406,7 @@ const MP = {
     this.duelTeam = teamSize || 1;
     if (this.duelTeam < 2) this.clearParty();  // a 1v1 has nobody to bring
     if (!client()) { show('<h1>Offline</h1><p>Matchmaking needs the network.</p><button class="ghost" id="bk">Back</button>'); $('bk').onclick = home; return; }
-    this.duelMode = this.duelMode || DURATION || 20;
+    if (this.duelMode == null) this.duelMode = 0;   // 0 is any: the quickest match
     this.qmOff = true;
     this.renderDuel('idle');
     // badges can be stale if a rank moved this session; dfind only exists while still idle
@@ -1488,7 +1488,9 @@ const MP = {
     });
   },
   renderDuel(state, err) {
-    const modes = [10, 20, 30].map(m => '<button class="ghost fmtbtn' + (this.duelMode === m ? ' on' : '') + '" data-dm="' + m + '"' + (state === 'idle' ? '' : ' disabled') + '>' + MODE_ICON[m] + ' ' + m + 's</button>').join('');
+    const dis = state === 'idle' ? '' : ' disabled';
+    const modes = [[0, '\u26a1 any'], [10, MODE_ICON[10] + ' 10s'], [20, MODE_ICON[20] + ' 20s'], [30, MODE_ICON[30] + ' 30s']]
+      .map(m => '<button class="ghost fmtbtn' + (this.duelMode === m[0] ? ' on' : '') + '" data-dm="' + m[0] + '"' + dis + '>' + m[1] + '</button>').join('');
     let action;
     const need = (this.duelTeam || 1) * 2;
     if (state === 'idle') action = '<div class="row"><button class="primary" id="dfind">' +
@@ -1516,7 +1518,10 @@ const MP = {
         : head + sides + tail), true);
     $('bk').onclick = () => { this.qmStop(); this.clearParty(); this.leave(); PREVIEW ? practiceMenu() : home(); };
     document.querySelectorAll('[data-dm]').forEach(b => b.onclick = () => { this.duelMode = +b.dataset.dm; this.renderDuel('idle'); });
-    const f = $('dfind'); if (f) f.onclick = () => this.search();
+    const f = $('dfind');
+    if (f) { f.onclick = () => this.search();
+      if (state === 'idle' && !this.duelMode) f.insertAdjacentHTML('afterend',
+        '<p class="anynote">any \u00b7 takes whichever time gets you a game soonest</p>'); }
     const mi = $('mateinv'); if (mi) mi.onclick = () => this.matePicker();
     const ix = $('ivx'); if (ix) ix.onclick = () => this.inviteOver('');
     const mo = $('mateoff'); if (mo) mo.onclick = () => { this.clearParty(); this.renderDuel('idle'); };
@@ -1648,14 +1653,28 @@ const MP = {
       ? { match: 'quick_match2', poll: 'quick_poll2', cancel: 'quick_cancel2' }
       : { match: 'quick_match', poll: 'quick_poll', cancel: 'quick_cancel' };
   },
+  // "any" has to become a number before anyone is queued, or two players could
+  // sit in the same queue disagreeing about how long the round is
+  async resolveMode() {
+    if (this.duelMode) return this.duelMode;
+    try {
+      const r = await rpc('quick_pick', { p_team: this.duelTeam || 1 });
+      const rows = r.ok ? await r.json() : [];
+      const m = rows[0] && rows[0].mode;
+      return (m === 10 || m === 20 || m === 30) ? m : 20;
+    } catch (e) { return 20; }
+  },
   async search() {
-    const mode = this.duelMode, fn = this.qmFns();
-    audioOn();  // a click, so the cue can actually sound when somebody turns up
+    const fn = this.qmFns();
+    audioOn();  // still inside the click, or the browser will not unlock sound
     this.qmOff = false;
+    this.renderDuel('searching');
+    // "any" becomes a number here, before anyone is queued
+    const mode = await this.resolveMode();
+    if (this.qmOff) return;
     if (PREVIEW) {
       // no real queue here: a short search, then the same duel against bots, with
       // whoever you invited sitting on your side of it
-      this.renderDuel('searching');
       this._qmT = setTimeout(() => {
         if (this.qmOff) return;
         practiceStart(this.duelTeam || 2, mode, 'normal', this.mate, this.party);
@@ -1664,7 +1683,6 @@ const MP = {
     }
     // whoever presses it takes both of you into the queue; the other half is told
     if (this.duoCh && this.mate) { try { this.duoCh.send({ type: 'broadcast', event: 'go', payload: { mode: mode } }); } catch (e) {} }
-    this.renderDuel('searching');
     try {
       const two = (this.duelTeam || 1) > 1;
       const res = await rpc(fn.match, two ? { p_mode: mode, p_party: this.party || null } : { p_mode: mode });
@@ -1686,9 +1704,32 @@ const MP = {
         const row = rows[0] || {};
         // 1v1's poll returns a bare code and the waiter always hosts; 2v2 names its host
         if (row.code) { this._queued = false; return this.startQuick(row.code, mode, row.host === undefined ? true : !!row.host); }
+        // on "any" we parked at a guess. if someone is now waiting on another
+        // time, move over to them rather than making them wait for a third player
+        if (!this.duelMode && this._queued) {
+          const want = await this.resolveMode();
+          if (this.qmOff) return;
+          if (want !== mode) return this.requeue(want);
+        }
       } catch (e) {}
       this.qmTick(mode);
     }, 1500);
+  },
+  // leave the queue we guessed at and join the one that has someone in it
+  async requeue(mode) {
+    const fn = this.qmFns();
+    try { await rpc(fn.cancel, {}); } catch (e) {}
+    if (this.qmOff) return;
+    try {
+      const two = (this.duelTeam || 1) > 1;
+      const res = await rpc(fn.match, two ? { p_mode: mode, p_party: this.party || null } : { p_mode: mode });
+      if (this.qmOff) return;
+      const rows = res.ok ? await res.json() : [];
+      const row = rows[0] || {};
+      if (row.code) { this._queued = false; return this.startQuick(row.code, mode, !!row.host); }
+      this._queued = true;
+      this.qmTick(mode);
+    } catch (e) { this.qmTick(mode); }
   },
   qmStop() {
     this.qmOff = true; clearTimeout(this._qmT);
