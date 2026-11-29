@@ -635,3 +635,10 @@ ol.bb li[data-prof]:hover { outline:1px solid rgba(92,200,255,.35); }
 .mpn { font-size:13px; font-weight:800; flex:1 1 auto; min-width:0; overflow:hidden; text-overflow:ellipsis; }
 .mpoff, .mphint { font-size:10px; color:var(--dim); font-style:italic; }
 .mpnone { font-size:12px; color:var(--dim); margin:0 0 10px; }
+
+/* ---- global chat on the home screen ---- */
+/* taller than the lobby's, because it sits beside the whole button stack */
+.gchat { height:366px; }
+/* a name in chat goes to that player's profile, same as on the leaderboard */
+.chat .log .m b.pname:hover { text-decoration:underline; }
+@media (max-width: 760px) { .gchat { height:240px; } }
