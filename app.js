@@ -227,6 +227,7 @@ function hud() {
 }
 function addTile() { let lane; do { lane = Math.floor(rng() * LANES); } while (lane === lastLane && rng() < .6); lastLane = lane; tiles.push(lane); }
 function startRun(opts) {
+  lbMode = DURATION;
   opts = opts || {};
   audioOn();
   rng = opts.seed !== undefined ? mulberry32(opts.seed) : Math.random;
@@ -312,6 +313,8 @@ function draw() {
 
 /* ---------- scores ---------- */
 let lbTab = ls.get('codeTilesLbTab', 'day'), lbReq = 0;
+// which mode's table the widget is showing; follows the mode you pick to play
+let lbMode = +ls.get('codeTilesMode', 20) || 20;
 const cache = {};
 function sinceIso(tab) {
   const d = new Date();
@@ -495,13 +498,17 @@ function bindGchat() {
 
 function LB_HTML(body) {
   const tabs = '<div class="tabs">' + [['day', 'today'], ['week', 'this week'], ['all', 'all time']].map(t => '<button data-tab="' + t[0] + '"' + (lbTab === t[0] ? ' class="on"' : '') + '>' + t[1] + '</button>').join('') + '</div>';
-  return '<div id="lb"><button class="lbt" id="lbopen">leaderboard <span>' + DURATION + 's mode ›</span></button>' + tabs + '<div id="lbbody">' + (body || '') + '</div></div>';
+  // the mode you are reading, lit up, with the other two a tap away
+  const lmodes = '<div class="tabs lbm">' + [10, 20, 30].map(m => '<button data-lm="' + m + '"' +
+    (lbMode === m ? ' class="on"' : '') + '>' + MODE_ICON[m] + ' ' + m + 's</button>').join('') + '</div>';
+  return '<div id="lb"><button class="lbt" id="lbopen">leaderboard <span>top 100 ›</span></button>' +
+    lmodes + tabs + '<div id="lbbody">' + (body || '') + '</div></div>';
 }
 const NOSCORES = tab => 'no scores ' + (tab === 'day' ? 'today' : tab === 'week' ? 'this week' : 'yet') + '. be the first!';
 function renderLb() {
   const el = $('lb'); if (!el) return;
   el.outerHTML = LB_HTML('<div class="empty">loading…</div>');
-  const req = ++lbReq, mode = DURATION, tab = lbTab;
+  const req = ++lbReq, mode = lbMode, tab = lbTab;
   fetchBoard(mode, tab).then(rows => {
     if (req !== lbReq) return; const b = $('lbbody'); if (!b) return;
     const top = rows.filter(r => r.rnk <= 100), mine = rows.find(r => r.mine);
@@ -549,7 +556,9 @@ document.addEventListener('click', e => {
     const from = $('bigboard') ? () => boardScreen(bsMode, bsTab) : $('fr') && !$('lb') ? friendsScreen : home;
     return openProfile(who.dataset.prof, who.dataset.pn || (who.querySelector('.nm') || {}).textContent || '', from);
   }
-  if (e.target.closest('#lbopen')) return boardScreen(DURATION, lbTab);
+  if (e.target.closest('#lbopen')) return boardScreen(lbMode, lbTab);
+  const lm = e.target.closest('#lb button[data-lm]');
+  if (lm) { lbMode = +lm.dataset.lm; renderLb(); field.focus(); return; }
   const b = e.target.closest('#lb button[data-tab]');
   if (!b) return; lbTab = b.dataset.tab; ls.set('codeTilesLbTab', lbTab); renderLb(); field.focus();
 });
@@ -557,7 +566,7 @@ document.addEventListener('click', e => {
 /* ---------- modes ---------- */
 const MODES_HTML = '<div id="modes"><button data-d="10"><span>\uD83C\uDFCE\uFE0F</span>10s</button><button data-d="20"><span>\uD83D\uDC07</span>20s</button><button data-d="30"><span>\uD83D\uDC22</span>30s</button></div>';
 function setMode(d) {
-  DURATION = d; ls.set('codeTilesMode', d);
+  DURATION = d; ls.set('codeTilesMode', d); lbMode = d;
   document.querySelectorAll('#modes button').forEach(b => b.classList.toggle('on', +b.dataset.d === d));
   const m = $('mascot'); if (m) { m.textContent = { 10: '\uD83C\uDFCE\uFE0F', 20: '\uD83D\uDC07', 30: '\uD83D\uDC22' }[d]; m.className = 'm' + d; }
   loadBest(); timeLeft = DURATION; hud(); renderLb();
