@@ -642,3 +642,6 @@ ol.bb li[data-prof]:hover { outline:1px solid rgba(92,200,255,.35); }
 /* a name in chat goes to that player's profile, same as on the leaderboard */
 .chat .log .m b.pname:hover { text-decoration:underline; }
 @media (max-width: 760px) { .gchat { height:240px; } }
+/* what you can do about the person whose profile you are looking at */
+.pfr { display:flex; align-items:center; gap:8px; justify-content:center; flex-wrap:wrap; min-height:34px; }
+.pfr .ok, .pfr .waiting, .pfr .err { font-size:12px; }
