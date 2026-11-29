@@ -637,11 +637,19 @@ ol.bb li[data-prof]:hover { outline:1px solid rgba(92,200,255,.35); }
 .mpnone { font-size:12px; color:var(--dim); margin:0 0 10px; }
 
 /* ---- global chat on the home screen ---- */
-/* taller than the lobby's, because it sits beside the whole button stack */
-.gchat { height:366px; }
+/* the board and the chat sit as a pair under the buttons, matched in size */
+.homerow { display:flex; gap:14px; align-items:flex-start; justify-content:center;
+  width:100%; flex-wrap:wrap; }
+.homerow #lb, .homerow .gchat { flex:0 1 300px; width:300px; max-width:100%; }
+.gchat { height:216px; }
 /* a name in chat goes to that player's profile, same as on the leaderboard */
 .chat .log .m b.pname:hover { text-decoration:underline; }
-@media (max-width: 760px) { .gchat { height:240px; } }
+@media (max-width: 680px) { .gchat { height:200px; } }
 /* what you can do about the person whose profile you are looking at */
 .pfr { display:flex; align-items:center; gap:8px; justify-content:center; flex-wrap:wrap; min-height:34px; }
 .pfr .ok, .pfr .waiting, .pfr .err { font-size:12px; }
+/* the mode row in the leaderboard widget: which table you are reading, and the
+   two you can switch to */
+#lb .tabs.lbm { margin-bottom:5px; }
+#lb .tabs.lbm button { font-size:11px; padding:5px 0; letter-spacing:.2px; }
+#lb .tabs.lbm button.on { color:#06111a; background:var(--gold); border-color:var(--gold); }
