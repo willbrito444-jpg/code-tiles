@@ -2430,7 +2430,9 @@ const TUT = {
 addEventListener('keydown', e => {
   if (e.metaKey || e.ctrlKey || e.altKey) return;
   if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA')) return;
-  if (!me) return;
+  // a guest plays with the keyboard too — this guard is only here to keep keystrokes
+  // off the board while the sign-in form is up
+  if (!me && !guest) return;
   if (listening >= 0) {
     e.preventDefault(); const k = e.key.toLowerCase();
     if (k === 'escape') { listening = -1; saveBinds(); return; }
