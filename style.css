@@ -63,6 +63,8 @@ button:disabled { opacity:.45; cursor:default; }
 #lb li.me { color:var(--acc); font-weight:800; }
 #lb .empty { color:var(--dim); }
 input { font:inherit; padding:8px 10px; border:1px solid #273039; border-radius:8px; background:#0e141b; color:var(--fg); width:150px; }
+textarea { font:inherit; padding:9px 11px; border:1px solid #273039; border-radius:8px; background:#0e141b; color:var(--fg); width:100%; max-width:400px; resize:vertical; line-height:1.5; }
+#bgst { min-height:18px; }
 .ok { color:var(--good); font-size:12px; align-self:center; }
 .err { color:var(--bad); font-size:12px; }
 /* not an error: the run is kept and still going up. scoped, so the timer's
