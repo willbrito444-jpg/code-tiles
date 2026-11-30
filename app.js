@@ -575,6 +575,8 @@ function boardScreen(mode, tab) {
 document.addEventListener('click', e => {
   if (!e.target.closest) return;
   const who = e.target.closest('[data-prof]');
+  // a guest tapping a name gets told why nothing opens, rather than nothing
+  if (who && who.dataset.prof && guest) return wantAccount('Player profiles come with an account.');
   if (who && who.dataset.prof && me) {
     const from = $('bigboard') ? () => boardScreen(bsMode, bsTab) : $('fr') && !$('lb') ? friendsScreen : home;
     return openProfile(who.dataset.prof, who.dataset.pn || (who.querySelector('.nm') || {}).textContent || '', from);
@@ -1221,14 +1223,17 @@ async function signOut() {
 function home() {
   MP.leave(); running = false; started = false; freeze = 0; frozenTotal = 0; offset = 0; tiles = []; score = 0; timeLeft = DURATION;
   $('mpbar').style.display = 'none';
+  const lk = guest ? ' locked' : '';
+  const lkt = guest ? ' title="Create an account to unlock this"' : '';
   show('<div id="topbar">' + topbarInner() + '</div>' +
-    '<div id="mecard" title="customise your banner and badges">' + meCardHTML() + '</div>' +
+    '<div id="mecard" title="' + (guest ? 'Create an account to get a card of your own' : 'customise your banner and badges') + '">' + meCardHTML() + '</div>' +
     '<h1 class="hero">Code Tiles</h1><div id="mascot"></div>' + MODES_HTML +
     '<p>Hit as many tiles as you can before the clock runs out. Press the key for the <b>lowest</b> tile\'s lane.</p>' +
     // a guest still sees what an account is for: the buttons stay, and say so
-    '<div class="row"><button class="primary" id="go">Start</button><button class="ghost' + (guest ? ' locked' : '') + '" id="mp">\ud83c\udfdf\uFE0F Join / create a lobby</button></div>' +
-    '<div class="row"><button class="ghost' + (guest ? ' locked' : '') + '" id="duel">\ud83e\udd4a 1v1</button><button class="ghost' + (guest ? ' locked' : '') + '" id="duel2">\u2694\uFE0F 2v2</button></div>' +
-    '<div class="row"><button class="ghost" id="sett">\u2699\uFE0F Settings</button><button class="ghost' + (guest ? ' locked' : '') + '" id="frs">\uD83D\uDC65 Friends' +
+    // on hover as well as on click
+    '<div class="row"><button class="primary" id="go">Start</button><button class="ghost' + lk + '"' + lkt + ' id="mp">\ud83c\udfdf\uFE0F Join / create a lobby</button></div>' +
+    '<div class="row"><button class="ghost' + lk + '"' + lkt + ' id="duel">\ud83e\udd4a 1v1</button><button class="ghost' + lk + '"' + lkt + ' id="duel2">\u2694\uFE0F 2v2</button></div>' +
+    '<div class="row"><button class="ghost" id="sett">\u2699\uFE0F Settings</button><button class="ghost' + lk + '"' + lkt + ' id="frs">\uD83D\uDC65 Friends' +
       (!guest && reqs.filter(r => r.direction === 'in').length ? '<span class="alert">!</span>' : '') + '</button></div>' +
     KEYS_HTML() +
     // board and chat are much the same size, so they pair up side by side
@@ -2581,8 +2586,7 @@ show('<h1 class="hero">Code Tiles</h1><div class="waiting">loading\u2026</div>',
   if (!window.supabase) { show('<h1>Offline</h1><p>Could not reach the server. Reload to try again.</p>'); return; }
   const ok = GUESTDEMO ? false : await loadSession();
   if (!ok) {
-    // on the live game an account is still the front door
-    if (!PREVIEW) return loginScreen('', 'in');
+    // no account yet: play first, sign up when there is a run worth keeping
     guest = true;
     return home();
   }
