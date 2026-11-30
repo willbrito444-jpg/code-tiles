@@ -572,6 +572,10 @@ function boardScreen(mode, tab) {
       + (mine && mine.rnk > 100 ? '<div class="lbgap">⋯</div><ol class="bb pinned">' + bbRow(mine) + '</ol>' : '');
   }).catch(() => { const el = $('bigboard'); if (el) el.innerHTML = '<div class="empty">couldn\'t load the board</div>'; });
 }
+// whatever broke last, carried along with a bug report so it is not guesswork
+let lastErr = '';
+addEventListener('error', e => { lastErr = (e.message || 'error') + ' @' + String(e.filename || '').split('/').pop() + ':' + (e.lineno || 0); });
+addEventListener('unhandledrejection', e => { lastErr = 'promise: ' + ((e.reason && e.reason.message) || e.reason || ''); });
 document.addEventListener('click', e => {
   if (!e.target.closest) return;
   const who = e.target.closest('[data-prof]');
@@ -1240,7 +1244,8 @@ function home() {
     (guest
       ? '<p>Playing as a guest \u00b7 <a href="#" id="gsign2" style="color:var(--acc)">create an account</a> to save runs, add friends and play 1v1<br>'
       : '<p>Signed in as <b>' + esc(me ? me.username : '') + '</b> \u00b7 <a href="#" id="out" style="color:var(--dim)">sign out</a><br>') +
-    'A wrong key <b style="color:#bfe8ff">freezes you</b>: 0.5s / 1s / 1s \u00b7 <kbd>Space</kbd> start \u00b7 <kbd>R</kbd> restart \u00b7 <kbd>Esc</kbd> home</p>', true);
+    'A wrong key <b style="color:#bfe8ff">freezes you</b>: 0.5s / 1s / 1s \u00b7 <kbd>Space</kbd> start \u00b7 <kbd>R</kbd> restart \u00b7 <kbd>Esc</kbd> home</p>' +
+    '<p><a href="#" id="bug" style="color:var(--dim)">\ud83d\udc1b report a bug</a></p>', true);
   $('go').onclick = () => startRun();
   $('tut').onclick = () => TUT.start();
   $('mp').onclick = () => guest ? wantAccount('Lobbies need an account \u2014 the other players need someone to play against.') : MP.menu();
@@ -1250,6 +1255,7 @@ function home() {
   $('frs').onclick = () => guest ? wantAccount('Friends are part of having an account.') : friendsScreen();
   $('mecard').onclick = () => guest ? wantAccount('Your card, badges and banner come with an account.') : profileScreen();
   const out = $('out'); if (out) out.onclick = e => { e.preventDefault(); signOut(); };
+  const bg = $('bug'); if (bg) bg.onclick = e => { e.preventDefault(); bugScreen(); };
   ['gsign', 'gsign2', 'gchatcta'].forEach(id => {
     const b = $(id); if (b) b.onclick = e => { e.preventDefault(); loginScreen('', 'up'); };
   });
@@ -1293,6 +1299,33 @@ function settingsScreen() {
   const so = $('sout'); if (so) so.onclick = () => signOut();
   const si = $('sin'); if (si) si.onclick = () => loginScreen('', 'up');
   $('bk').onclick = home;
+}
+
+// a bug nobody writes down is a bug nobody fixes. guests can send one too: they are
+// the ones who hit the guest bugs.
+function bugScreen() {
+  show('<h1>Report a bug</h1>' +
+    '<p>What went wrong, and what you were doing when it did. The more exact, the sooner it is found.</p>' +
+    '<div class="row"><textarea id="bgt" maxlength="600" rows="5" placeholder="the tiles stopped taking keys after I\u2026"></textarea></div>' +
+    '<div class="row"><button class="primary" id="bgs">Send</button><button class="ghost" id="bk">Back</button></div>' +
+    '<p id="bgst"></p>', true);
+  $('bk').onclick = home;
+  $('bgs').onclick = async () => {
+    const b = ($('bgt').value || '').trim(), st = $('bgst');
+    if (b.length < 3) { st.textContent = 'a line is enough, but it needs one'; return; }
+    $('bgs').disabled = true; st.textContent = 'sending\u2026';
+    try {
+      const r = await fetch(SUPABASE.url + '/rest/v1/bugs', { method: 'POST',
+        headers: { ...jhead(), Prefer: 'return=minimal' },
+        body: JSON.stringify({ user_id: me ? me.id : null, username: me ? me.username : null, body: b,
+          where_at: 'mode ' + DURATION + (guest ? ' \u00b7 guest' : '') + (lastErr ? ' \u00b7 err: ' + lastErr.slice(0, 160) : ''),
+          ua: navigator.userAgent.slice(0, 200), viewport: innerWidth + 'x' + innerHeight }) });
+      if (!r.ok) throw new Error('rejected');
+      st.textContent = 'logged \u2014 thank you';
+      setTimeout(() => { if ($('bgst')) home(); }, 1300);
+    } catch (e) { $('bgs').disabled = false; st.textContent = 'could not send it \u2014 try again in a moment'; }
+  };
+  setTimeout(() => { const t = $('bgt'); if (t) t.focus(); }, 50);
 }
 
 function friendsScreen() {
