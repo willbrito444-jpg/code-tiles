@@ -1279,9 +1279,19 @@ function settingsScreen() {
       '<div class="empty">each set has its own sound per lane \u2014 pick one to hear it</div></div>' +
       '<div class="friends"><h4>KEYS</h4>' + KEYS_HTML() +
       '<div class="empty">click a key, then press the one you want</div></div>' +
+      // where people look for it, rather than a grey link under the leaderboard
+      '<div class="friends"><h4>ACCOUNT</h4>' +
+        (guest
+          ? '<div class="empty">Playing as a guest \u2014 your runs are not saved yet</div>' +
+            '<button class="primary" id="sin">Create an account or log in</button>'
+          : '<div class="empty">Signed in as <b>' + esc(me ? me.username : '') + '</b></div>' +
+            '<button class="ghost" id="sout">Log out</button>') +
+      '</div>' +
     '</div></div>' +
     '<button class="ghost" id="bk">Back</button>', true);
   bindTheme(); bindSound(); bindKeys();
+  const so = $('sout'); if (so) so.onclick = () => signOut();
+  const si = $('sin'); if (si) si.onclick = () => loginScreen('', 'up');
   $('bk').onclick = home;
 }
 
