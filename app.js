@@ -237,7 +237,7 @@ function startRun(opts) {
   offset = 0; note = 0; lastLane = -1;
   running = true; started = !!opts.autoStart; last = performance.now();
   for (let i = 0; i < 24; i++) addTile();
-  msg.style.display = 'none'; hud(); resize(); field.focus();
+  msg.style.display = 'none'; escHint(false); hud(); resize(); field.focus();
   requestAnimationFrame(loop);
 }
 function press(l) {
@@ -603,7 +603,26 @@ function setMode(d) {
 function bindModes() {
   document.querySelectorAll('#modes button').forEach(b => b.addEventListener('click', () => { setMode(+b.dataset.d); field.focus(); }));
 }
-function show(html, top) { msg.innerHTML = html; msg.className = top ? 'top' : ''; msg.style.display = 'flex'; }
+let onHome = false;
+function show(html, top) { msg.innerHTML = html; msg.className = top ? 'top' : ''; msg.style.display = 'flex'; onHome = false; escHint(true); }
+// the same corner on every screen, and a tap target for phones, which have no Esc key
+function escHint(on) {
+  let e = $('escq');
+  if (!e) {
+    e = document.createElement('div'); e.id = 'escq';
+    e.innerHTML = '<kbd>Esc</kbd> back';
+    e.onclick = () => escBack();
+    field.appendChild(e);
+  }
+  e.style.display = on && !onHome ? 'flex' : 'none';
+}
+function escBack() {
+  // not mid-round: walking out there leaves the others waiting on a score
+  // that never arrives. between rounds and on the result screens it is fine.
+  if (MP.phase === 'countdown' || MP.phase === 'playing') return;
+  if (TUTOR) return TUT.stop();
+  home();
+}
 
 /* ---------- friends ---------- */
 let friends = [], online = new Set(), reqs = [];
@@ -1165,10 +1184,11 @@ async function loadSession() {
 }
 // runs played before signing up belong to the account that just appeared
 function claimGuestRuns() {
-  if (!me) return;
+  if (!me) return 0;
+  guest = false;   // there is an account now, queued runs or not
   let n = 0;
   pend.forEach(r => { if (!r.user_id) { r.user_id = me.id; r.username = me.username; n++; } });
-  if (n) { guest = false; pendSave(); }
+  if (n) pendSave();
   return n;
 }
 function loginScreen(err, mode) {
@@ -1219,7 +1239,7 @@ async function signOut() {
   const c = client(); if (c) await c.auth.signOut();
   if (onlineCh) { try { onlineCh.unsubscribe(); } catch (e) {} onlineCh = null; }
   if (invCh) { try { invCh.unsubscribe(); } catch (e) {} invCh = null; }
-  me = null; token = null; friends = []; MP.leave(); loginScreen('', 'in');
+  me = null; token = null; friends = []; guest = true; MP.leave(); loginScreen('', 'in');
 }
 
 function home() {
@@ -1257,8 +1277,9 @@ function home() {
   const out = $('out'); if (out) out.onclick = e => { e.preventDefault(); signOut(); };
   const bg = $('bug'); if (bg) bg.onclick = e => { e.preventDefault(); bugScreen(); };
   ['gsign', 'gsign2', 'gchatcta'].forEach(id => {
-    const b = $(id); if (b) b.onclick = e => { e.preventDefault(); loginScreen('', 'up'); };
+    const b = $(id); if (b) b.onclick = e => { e.preventDefault(); e.stopPropagation(); loginScreen('', 'up'); };
   });
+  onHome = true; escHint(false);
   bindModes(); bindKeys(); bindTopbar(); setMode(DURATION); hud(); draw();
   bindGchat();
   loadOgLeft().then(refreshTopbar);
@@ -2356,7 +2377,7 @@ const TUT = {
     this.say('Hit as many tiles as you can', '10 seconds');
     const watch = () => {
       if (!TUTOR) return;
-      if (started || !running) { msg.style.display = 'none'; msg.className = ''; return; }
+      if (started || !running) { msg.style.display = 'none'; msg.className = ''; escHint(false); return; }
       requestAnimationFrame(watch);
     };
     requestAnimationFrame(watch);
@@ -2462,7 +2483,8 @@ const TUT = {
 
 addEventListener('keydown', e => {
   if (e.metaKey || e.ctrlKey || e.altKey) return;
-  if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA')) return;
+  const typing = e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA');
+  if (typing && e.key !== 'Escape') return;
   // a guest plays with the keyboard too — this guard is only here to keep keystrokes
   // off the board while the sign-in form is up
   if (!me && !guest) return;
@@ -2477,9 +2499,8 @@ addEventListener('keydown', e => {
     e.preventDefault();
     // not mid-round: walking out there leaves the others waiting on a score
     // that never arrives. between rounds and on the result screens it is fine.
-    if (MP.phase === 'countdown' || MP.phase === 'playing') return;
-    if (TUTOR) return TUT.stop();
-    home(); return;
+    if (typing) e.target.blur();
+    escBack(); return;
   }
   // r restarts a solo run, and stands in for the ready button inside a match, where
   // restarting is not on offer. skipped entirely if r has been bound to a lane.
