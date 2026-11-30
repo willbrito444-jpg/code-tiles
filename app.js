@@ -345,10 +345,12 @@ function pendSave() {
   ls.set(PEND_KEY, JSON.stringify(pend));
 }
 function logRun(mode, sc, ms) {
-  if (!me || sc < (LOG_MIN[mode] || 0)) return null;
+  if (sc < (LOG_MIN[mode] || 0)) return null;
+  // a guest's run waits in the queue with no owner, and is stamped at sign-up
+  if (!me && !guest) return null;
   for (const k in cache) delete cache[k];
   // the run carries its own clock: a resend tomorrow still belongs to today's board
-  const row = { user_id: me.id, username: me.username, mode, score: sc, misses: ms,
+  const row = { user_id: me ? me.id : null, username: me ? me.username : null, mode, score: sc, misses: ms,
     created_at: new Date().toISOString() };
   if (MP && MP.cfg && MP.cfg.quick && MP.code && MP.active) { row.match_id = MP.code; row.round = MP.round; }
   pend.push(row); pendSave();
@@ -367,7 +369,7 @@ let flushing = false;
 async function flushRuns() {
   if (flushing || !token || !me) return;
   // runs belonging to whoever was signed in before wait for them to come back
-  const mine = pend.filter(r => r.user_id === me.id);
+  const mine = pend.filter(r => r.user_id === me.id);   // ownerless guest runs wait for a sign-up
   if (!mine.length) return;
   flushing = true;
   try {
@@ -497,6 +499,26 @@ function bindGchat() {
   gchatDraw();
 }
 
+// what a guest sees in the chat's place: the thing itself is for members
+function GUEST_CHAT_HTML() {
+  return '<div class="chat gchat"><h4>GLOBAL CHAT</h4>' +
+    '<div class="log"><div class="empty">Players talk here between games.<br><br>' +
+    'Create an account to join in.</div></div>' +
+    '<form onsubmit="return false"><button type="button" id="gchatcta">Create an account</button></form></div>';
+}
+// asked for something an account owns: say what it gets them, then offer it
+function wantAccount(why) {
+  const t = document.createElement('div');
+  t.className = 'toast';
+  t.innerHTML = '<div><b>' + esc(why) + '</b><br><span>Takes a username and a password.</span></div>' +
+    '<button class="small" data-go>Create one</button><button class="small" data-no>Not now</button>';
+  document.body.appendChild(t);
+  const close = () => t.remove();
+  t.querySelector('[data-no]').onclick = close;
+  t.querySelector('[data-go]').onclick = () => { close(); loginScreen('', 'up'); };
+  setTimeout(close, 12000);
+}
+
 function LB_HTML(body) {
   const tabs = '<div class="tabs">' + [['day', 'today'], ['week', 'this week'], ['all', 'all time']].map(t => '<button data-tab="' + t[0] + '"' + (lbTab === t[0] ? ' class="on"' : '') + '>' + t[1] + '</button>').join('') + '</div>';
   // the mode you are reading, lit up, with the other two a tap away
@@ -582,6 +604,10 @@ let friends = [], online = new Set(), reqs = [];
 // the preview exists so the duel screens can be driven by one person. these three
 // stand in for a friends list: they accept instantly and play as bots afterwards.
 const PREVIEW = /[?&]preview\b/.test(location.search);
+// playing without an account. ?preview&guest forces it even when signed in,
+// so the guest's view can be looked at without signing out
+let guest = false;
+const GUESTDEMO = PREVIEW && /[?&]guest\b/.test(location.search);
 const DEMO_FRIENDS = [{ id: 'demo-ava', username: 'AVA', act: 'yes' },
   { id: 'demo-rook', username: 'ROOK', act: 'no' }, { id: 'demo-pixel', username: 'PIXEL', act: 'wait' }];
 const DEMO_BADGE = [{ id: 'demo', rar: 'common', label: 'stand-in \uD83E\uDD16' }];
@@ -1127,8 +1153,17 @@ async function loadSession() {
   const rows = r.ok ? await r.json() : [];
   if (!rows.length) { await c.auth.signOut(); token = null; return false; }
   me = { id: rows[0].id, username: rows[0].username };
+  claimGuestRuns();
   flushRuns();   // anything stranded by a previous visit goes up now
   return true;
+}
+// runs played before signing up belong to the account that just appeared
+function claimGuestRuns() {
+  if (!me) return;
+  let n = 0;
+  pend.forEach(r => { if (!r.user_id) { r.user_id = me.id; r.username = me.username; n++; } });
+  if (n) { guest = false; pendSave(); }
+  return n;
 }
 function loginScreen(err, mode) {
   mode = mode || 'in';
@@ -1165,6 +1200,7 @@ function loginScreen(err, mode) {
         const rows = r.ok ? await r.json() : [];
         me = rows.length ? { id: rows[0].id, username: rows[0].username } : { id: data.session.user.id, username: u };
       }
+      claimGuestRuns();   // the runs played before this account existed are now its own
       startPresence(); gchatStart(); await loadFriends(); home();
       // a new account has never seen the keys, let alone a duel
       if (mode === 'up') TUT.start();
@@ -1189,25 +1225,31 @@ function home() {
     '<div id="mecard" title="customise your banner and badges">' + meCardHTML() + '</div>' +
     '<h1 class="hero">Code Tiles</h1><div id="mascot"></div>' + MODES_HTML +
     '<p>Hit as many tiles as you can before the clock runs out. Press the key for the <b>lowest</b> tile\'s lane.</p>' +
-    '<div class="row"><button class="primary" id="go">Start</button><button class="ghost" id="mp">\ud83c\udfdf\uFE0F Join / create a lobby</button></div>' +
-    '<div class="row"><button class="ghost" id="duel">\ud83e\udd4a 1v1</button><button class="ghost" id="duel2">\u2694\uFE0F 2v2</button></div>' +
-    '<div class="row"><button class="ghost" id="sett">\u2699\uFE0F Settings</button><button class="ghost" id="frs">\uD83D\uDC65 Friends' +
-      (reqs.filter(r => r.direction === 'in').length ? '<span class="alert">!</span>' : '') + '</button></div>' +
+    // a guest still sees what an account is for: the buttons stay, and say so
+    '<div class="row"><button class="primary" id="go">Start</button><button class="ghost' + (guest ? ' locked' : '') + '" id="mp">\ud83c\udfdf\uFE0F Join / create a lobby</button></div>' +
+    '<div class="row"><button class="ghost' + (guest ? ' locked' : '') + '" id="duel">\ud83e\udd4a 1v1</button><button class="ghost' + (guest ? ' locked' : '') + '" id="duel2">\u2694\uFE0F 2v2</button></div>' +
+    '<div class="row"><button class="ghost" id="sett">\u2699\uFE0F Settings</button><button class="ghost' + (guest ? ' locked' : '') + '" id="frs">\uD83D\uDC65 Friends' +
+      (!guest && reqs.filter(r => r.direction === 'in').length ? '<span class="alert">!</span>' : '') + '</button></div>' +
     KEYS_HTML() +
     // board and chat are much the same size, so they pair up side by side
-    '<div class="homerow">' + LB_HTML() + GCHAT_HTML() + '</div>' +
-    '<p>Signed in as <b>' + esc(me ? me.username : '') + '</b> \u00b7 <a href="#" id="out" style="color:var(--dim)">sign out</a><br>' +
+    '<div class="homerow">' + LB_HTML() + (guest ? GUEST_CHAT_HTML() : GCHAT_HTML()) + '</div>' +
+    (guest
+      ? '<p>Playing as a guest \u00b7 <a href="#" id="gsign2" style="color:var(--acc)">create an account</a> to save runs, add friends and play 1v1<br>'
+      : '<p>Signed in as <b>' + esc(me ? me.username : '') + '</b> \u00b7 <a href="#" id="out" style="color:var(--dim)">sign out</a><br>') +
     'A wrong key <b style="color:#bfe8ff">freezes you</b>: 0.5s / 1s / 1s \u00b7 <kbd>Space</kbd> start \u00b7 <kbd>R</kbd> restart \u00b7 <kbd>Esc</kbd> home<br>' +
     'New here? <a href="#" id="tut" style="color:var(--acc)">run the tutorial</a></p>', true);
   $('go').onclick = () => startRun();
   $('tut').onclick = e => { e.preventDefault(); TUT.start(); };
-  $('mp').onclick = () => MP.menu();
-  $('duel').onclick = () => MP.duel(1);
-  $('duel2').onclick = () => MP.duel(2);
+  $('mp').onclick = () => guest ? wantAccount('Lobbies need an account \u2014 the other players need someone to play against.') : MP.menu();
+  $('duel').onclick = () => guest ? wantAccount('1v1 needs an account so your opponent knows who they beat.') : MP.duel(1);
+  $('duel2').onclick = () => guest ? wantAccount('2v2 needs an account so your team knows who you are.') : MP.duel(2);
   $('sett').onclick = () => settingsScreen();
-  $('frs').onclick = () => friendsScreen();
-  $('mecard').onclick = () => profileScreen();
-  $('out').onclick = e => { e.preventDefault(); signOut(); };
+  $('frs').onclick = () => guest ? wantAccount('Friends are part of having an account.') : friendsScreen();
+  $('mecard').onclick = () => guest ? wantAccount('Your card, badges and banner come with an account.') : profileScreen();
+  const out = $('out'); if (out) out.onclick = e => { e.preventDefault(); signOut(); };
+  ['gsign', 'gsign2', 'gchatcta'].forEach(id => {
+    const b = $(id); if (b) b.onclick = e => { e.preventDefault(); loginScreen('', 'up'); };
+  });
   bindModes(); bindKeys(); bindTopbar(); setMode(DURATION); hud(); draw();
   bindGchat();
   loadOgLeft().then(refreshTopbar);
@@ -1217,6 +1259,9 @@ function home() {
 
 // the home card is your lobby box exactly as others see it, minus the "(you)"
 function meCardHTML() {
+  if (guest) return '<div class="guestcard"><b>Playing as a guest</b>' +
+    '<span>your scores are not saved yet</span>' +
+    '<button class="primary" id="gsign">Create an account</button></div>';
   return playerCardHTML(me ? me.username : '', pickSkin(myStats, myBanner, myWorld),
     visibleBadges(earnedBanners(myStats, true), myShown, myWorld), false, null) +
     '<div class="hint">tap to customise</div>';
@@ -1318,7 +1363,7 @@ function soloResult(pb, logging) {
   $('mp').onclick = () => MP.menu();
   bindModes(); setMode(DURATION);
   if (logging) logging.then(r => {
-    const el = $('logst'); if (!el) return;
+    const el = $('logst'); if (!el || guest) return;   // a guest gets the sign-up prompt instead
     // a run that has not gone yet is not a run that is lost: say so
     el.innerHTML = r === 'ok' ? '<span class="ok">added to the leaderboard \u2713</span>'
       : '<span class="warn">saved \u2014 it goes up as soon as you are back online</span>';
@@ -1326,6 +1371,17 @@ function soloResult(pb, logging) {
   });
   // never leave the spinner running: with no account there is nothing to log to
   else if (worth) { const el = $('logst'); if (el) el.innerHTML = '<span class="warn">sign in to put runs on the board</span>'; }
+  // the one moment a guest actually wants an account: a score with nowhere to go
+  if (guest && worth) {
+    const el = $('logst');
+    if (el) {
+      el.className = '';
+      el.innerHTML = '<div class="gsave"><b>' + score + ' is not on the board yet</b>' +
+        '<span>Create an account and this run goes up with it.</span>' +
+        '<button class="primary" id="gsave">Save this run</button></div>';
+      const b = $('gsave'); if (b) b.onclick = () => loginScreen('', 'up');
+    }
+  }
 }
 
 /* ================= MULTIPLAYER ================= */
@@ -2523,10 +2579,15 @@ show('<h1 class="hero">Code Tiles</h1><div class="waiting">loading\u2026</div>',
 (async () => {
   for (let i = 0; i < 40 && !window.supabase; i++) await new Promise(r => setTimeout(r, 100));
   if (!window.supabase) { show('<h1>Offline</h1><p>Could not reach the server. Reload to try again.</p>'); return; }
-  const ok = await loadSession();
-  if (!ok) return loginScreen('', 'in');
+  const ok = GUESTDEMO ? false : await loadSession();
+  if (!ok) {
+    // on the live game an account is still the front door
+    if (!PREVIEW) return loginScreen('', 'in');
+    guest = true;
+    return home();
+  }
   startPresence(); gchatStart(); await loadFriends(); await loadMyProfile();
-  if (/[?&]preview\b/.test(location.search)) return practiceMenu();
+  if (!GUESTDEMO && /[?&]preview\b/.test(location.search)) return practiceMenu();
   home();
 })();
 })();
