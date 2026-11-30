@@ -1283,8 +1283,9 @@ function home() {
   bindModes(); bindKeys(); bindTopbar(); setMode(DURATION); hud(); draw();
   bindGchat();
   loadOgLeft().then(refreshTopbar);
-  // your own box, live: a rank can move while you are on another screen
-  loadMyProfile().then(() => { const el = $('mecard'); if (el) el.innerHTML = meCardHTML(); });
+  // your own box, live: a rank can move while you are on another screen. a guest has no
+  // profile to fetch, and redrawing the card would throw away its sign-up button's handler
+  if (!guest) loadMyProfile().then(() => { const el = $('mecard'); if (el) el.innerHTML = meCardHTML(); });
 }
 
 // the home card is your lobby box exactly as others see it, minus the "(you)"
