@@ -1204,8 +1204,6 @@ function loginScreen(err, mode) {
       }
       claimGuestRuns();   // the runs played before this account existed are now its own
       startPresence(); gchatStart(); await loadFriends(); home();
-      // a new account has never seen the keys, let alone a duel
-      if (mode === 'up') TUT.start();
     } catch (e) { loginScreen(e && e.message ? e.message : 'That did not work.', mode); }
   };
   $('doit').onclick = go;
@@ -1232,6 +1230,7 @@ function home() {
     // a guest still sees what an account is for: the buttons stay, and say so
     // on hover as well as on click
     '<div class="row"><button class="primary" id="go">Start</button><button class="ghost' + lk + '"' + lkt + ' id="mp">\ud83c\udfdf\uFE0F Join / create a lobby</button></div>' +
+    '<div class="row"><button class="ghost" id="tut">\u2753 How to play</button></div>' +
     '<div class="row"><button class="ghost' + lk + '"' + lkt + ' id="duel">\ud83e\udd4a 1v1</button><button class="ghost' + lk + '"' + lkt + ' id="duel2">\u2694\uFE0F 2v2</button></div>' +
     '<div class="row"><button class="ghost" id="sett">\u2699\uFE0F Settings</button><button class="ghost' + lk + '"' + lkt + ' id="frs">\uD83D\uDC65 Friends' +
       (!guest && reqs.filter(r => r.direction === 'in').length ? '<span class="alert">!</span>' : '') + '</button></div>' +
@@ -1241,10 +1240,9 @@ function home() {
     (guest
       ? '<p>Playing as a guest \u00b7 <a href="#" id="gsign2" style="color:var(--acc)">create an account</a> to save runs, add friends and play 1v1<br>'
       : '<p>Signed in as <b>' + esc(me ? me.username : '') + '</b> \u00b7 <a href="#" id="out" style="color:var(--dim)">sign out</a><br>') +
-    'A wrong key <b style="color:#bfe8ff">freezes you</b>: 0.5s / 1s / 1s \u00b7 <kbd>Space</kbd> start \u00b7 <kbd>R</kbd> restart \u00b7 <kbd>Esc</kbd> home<br>' +
-    'New here? <a href="#" id="tut" style="color:var(--acc)">run the tutorial</a></p>', true);
+    'A wrong key <b style="color:#bfe8ff">freezes you</b>: 0.5s / 1s / 1s \u00b7 <kbd>Space</kbd> start \u00b7 <kbd>R</kbd> restart \u00b7 <kbd>Esc</kbd> home</p>', true);
   $('go').onclick = () => startRun();
-  $('tut').onclick = e => { e.preventDefault(); TUT.start(); };
+  $('tut').onclick = () => TUT.start();
   $('mp').onclick = () => guest ? wantAccount('Lobbies need an account \u2014 the other players need someone to play against.') : MP.menu();
   $('duel').onclick = () => guest ? wantAccount('1v1 needs an account so your opponent knows who they beat.') : MP.duel(1);
   $('duel2').onclick = () => guest ? wantAccount('2v2 needs an account so your team knows who you are.') : MP.duel(2);
