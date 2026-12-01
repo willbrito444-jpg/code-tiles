@@ -878,3 +878,14 @@ button.locked::after { content:' \1f512'; font-size:10px; }
 .fmtbtn.dmbtn.on { color:#06111a; background:var(--gold); border-color:var(--gold);
   box-shadow:0 5px 20px rgba(255,204,77,.5); }
 .dmbtn:disabled { box-shadow:none; }
+
+/* ---- preview only: the win celebration ---- */
+#cele { position:absolute; inset:0; overflow:hidden; pointer-events:none; z-index:60; }
+#cele i { position:absolute; top:-22px; border-radius:2px; opacity:0;
+  animation:confetti var(--dur) cubic-bezier(.3,.5,.6,1) var(--dl) forwards; }
+@keyframes confetti {
+  0%   { opacity:0; transform:translate3d(0,0,0) rotate(0deg); }
+  8%   { opacity:1; }
+  100% { opacity:0; transform:translate3d(var(--dx), 108vh, 0) rotate(var(--rot)); }
+}
+@media (prefers-reduced-motion: reduce) { #cele { display:none; } }
