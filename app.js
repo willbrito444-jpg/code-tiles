@@ -1476,7 +1476,7 @@ function home() {
   const lk = guest ? ' locked' : '';
   const lkt = guest ? ' title="Create an account to unlock this"' : '';
   show('<div id="topbar">' + topbarInner() + '</div>' +
-    '<div id="mecard" title="' + (guest ? 'Create an account to get a card of your own' : 'customise your banner and badges') + '">' + meCardHTML() + '</div>' +
+    '<div id="mecard" title="' + (guest ? 'Create an account to get a card of your own' : 'customise your banner and badges') + '">' + meCardHTML() + '</div>' + NEWS_HTML() +
     '<h1 class="hero">Code Tiles</h1><div id="mascot"></div>' + MODES_HTML +
     '<p>Hit as many tiles as you can before the clock runs out. Press the key for the <b>lowest</b> tile\'s lane.</p>' +
     // a guest still sees what an account is for: the buttons stay, and say so
@@ -1489,12 +1489,11 @@ function home() {
     KEYS_HTML() +
     // board and chat are much the same size, so they pair up side by side
     '<div class="homerow">' + LB_HTML() + (guest ? GUEST_CHAT_HTML() : GCHAT_HTML()) + '</div>' +
-    NEWS_HTML() +
     (guest
       ? '<p>Playing as a guest \u00b7 <a href="#" id="gsign2" style="color:var(--acc)">create an account</a> to save runs, add friends and play 1v1<br>'
       : '<p>Signed in as <b>' + esc(me ? me.username : '') + '</b> \u00b7 <a href="#" id="out" style="color:var(--dim)">sign out</a><br>') +
     'A wrong key <b style="color:#bfe8ff">freezes you</b>: 0.5s / 1s / 1s \u00b7 <kbd>Space</kbd> start \u00b7 <kbd>R</kbd> restart \u00b7 <kbd>Esc</kbd> home</p>' +
-    '<p><a href="#" id="bug" style="color:var(--dim)">\ud83d\udc1b report a bug</a></p>', true);
+    '<p><a href="#" id="bug" class="bugl">\ud83d\udc1b report a bug</a></p>', true);
   $('go').onclick = () => startRun();
   $('tut').onclick = () => TUT.start();
   $('mp').onclick = () => guest ? wantAccount('Lobbies need an account \u2014 the other players need someone to play against.') : MP.menu();
