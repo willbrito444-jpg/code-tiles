@@ -148,6 +148,47 @@ function beep(f, d = .08, type = 'square', g = .08) {
 function audioOn() { try { if (!AC) AC = new (window.AudioContext || window.webkitAudioContext)(); AC.resume(); } catch (e) {} }
 // somebody turned up: two notes, so you hear it even if you looked away
 function sfxFound() { beep(660, .1, 'triangle', .07); setTimeout(() => beep(990, .14, 'triangle', .07), 120); }
+// someone dropped into your lobby: quieter than 'found', it is not your cue to do anything
+function sfxJoin() { beep(520, .07, 'triangle', .05); setTimeout(() => beep(700, .1, 'triangle', .05), 90); }
+// the button that starts a run gets a charge: pitch and brightness climbing, then away
+function sfxStart() {
+  if (!AC) return;
+  try {
+    const t = AC.currentTime, o = AC.createOscillator(), f = AC.createBiquadFilter(), v = AC.createGain();
+    o.type = 'sawtooth';
+    o.frequency.setValueAtTime(130, t); o.frequency.exponentialRampToValueAtTime(880, t + 0.25);
+    f.type = 'lowpass';
+    f.frequency.setValueAtTime(520, t); f.frequency.exponentialRampToValueAtTime(5000, t + 0.25);
+    v.gain.setValueAtTime(0.0001, t);
+    v.gain.exponentialRampToValueAtTime(0.1, t + 0.19);
+    v.gain.exponentialRampToValueAtTime(0.0001, t + 0.4);
+    o.connect(f); f.connect(v); v.connect(AC.destination);
+    o.start(t); o.stop(t + 0.42);
+  } catch (e) {}
+}
+// every other press: short, dry, pitched down so it reads as a button and not a note
+function sfxPress() {
+  if (!AC) return;
+  try {
+    const t = AC.currentTime, o = AC.createOscillator(), v = AC.createGain();
+    o.type = 'triangle';
+    o.frequency.setValueAtTime(560, t); o.frequency.exponentialRampToValueAtTime(240, t + 0.055);
+    v.gain.setValueAtTime(0.0001, t);
+    v.gain.exponentialRampToValueAtTime(0.085, t + 0.007);
+    v.gain.exponentialRampToValueAtTime(0.0001, t + 0.085);
+    o.connect(v); v.connect(AC.destination);
+    o.start(t); o.stop(t + 0.1);
+  } catch (e) {}
+}
+// one listener per container beats a line in every handler: anything you press off the
+// board answers back, and the button that starts a run answers differently
+function uiClick(e) {
+  const b = e.target && e.target.closest ? e.target.closest('button') : null;
+  if (!b || b.disabled || REPLAY) return;
+  audioOn();
+  if (b.id === 'newsview' || b.classList.contains('npg')) return;   // the paper makes its own sound
+  if (b.id === 'go' || b.id === 'startm') sfxStart(); else sfxPress();
+}
 // one reusable slice of white noise: the grit behind drums, punches and clicks
 let NOISE = null;
 function noise(d, g, hp, lp) {
@@ -588,6 +629,14 @@ const NEWS = [
       '<ol class="bb nmock"><li><span class="rk">#1</span><span class="nm">WSYZKADXZ</span>' +
       '<button class="tv nblink">\ud83d\udcfa</button><b>208</b></li></ol>' +
       '<div class="ncap">press the mark, watch the run</div></div>' },
+  { d: '1 Dec 2026', t: 'TILE COLOUR THEMES ADDED',
+    b: 'Seven palettes waiting in Settings, from Neon to Ice. Pick one and the lanes are yours.',
+    art: '<div class="nart"><div class="nbig">\ud83c\udfa8</div>' +
+      '<div class="npal">' +
+      '<div class="npr"><span>NEON</span><i style="background:#2ff3d0"></i><i style="background:#ff5fa2"></i><i style="background:#ffe74c"></i></div>' +
+      '<div class="npr"><span>CANDY</span><i style="background:#9bf6ff"></i><i style="background:#ffadad"></i><i style="background:#fdffb6"></i></div>' +
+      '<div class="npr"><span>FOREST</span><i style="background:#7bdc8a"></i><i style="background:#bde86b"></i><i style="background:#4fc3a1"></i></div>' +
+      '</div><div class="ncap">seven to choose from, in Settings</div></div>' },
   { d: '29 Nov 2026', t: 'GLOBAL CHAT ADDED',
     b: 'One room, everyone in it. Talk between games, and tap any name to see who you are up against.',
     art: '<div class="nart"><div class="nbig">\ud83d\udcac \ud83c\udf10</div>' +
@@ -641,9 +690,11 @@ function newsScreen(i) {
   let ov = open;
   if (!ov) {
     ov = document.createElement('div'); ov.id = 'newsov';
+    ov.addEventListener('click', uiClick);
     ov.onclick = e => { if (e.target === ov) newsClose(); };
     field.appendChild(ov);
-  } else { audioOn(); sfxPaper(); }
+  }
+  audioOn(); sfxPaper();   // opening it is a page turn too
   ov.innerHTML = newsPaper() +
     '<div class="nhint"><kbd>\u2190</kbd> <kbd>\u2192</kbd> to turn the page \u00b7 <kbd>Esc</kbd> to close</div>';
   $('nprev').onclick = () => newsScreen(newsAt - 1);
@@ -848,7 +899,7 @@ document.addEventListener('click', e => {
 });
 
 /* ---------- modes ---------- */
-const MODES_HTML = '<div id="modes"><button data-d="10"><span>\uD83C\uDFCE\uFE0F</span>10s</button><button data-d="20"><span>\uD83D\uDC07</span>20s</button><button data-d="30"><span>\uD83D\uDC22</span>30s</button></div>';
+const MODES_HTML = '<div id="modelbl">PICK YOUR TIME</div><div id="modes"><button data-d="10"><span>\uD83C\uDFCE\uFE0F</span>10s</button><button data-d="20"><span>\uD83D\uDC07</span>20s</button><button data-d="30"><span>\uD83D\uDC22</span>30s</button></div>';
 function setMode(d) {
   DURATION = d; ls.set('codeTilesMode', d); lbMode = d;
   document.querySelectorAll('#modes button').forEach(b => b.classList.toggle('on', +b.dataset.d === d));
@@ -1826,7 +1877,7 @@ const MP = {
 
   get active() { return this.phase === 'countdown' || this.phase === 'playing'; },
   leave() {
-    this.qmStop(); this.clearAuto(); this.draft = ''; this._foundCue = ''; this._seatKey = '';
+    this.qmStop(); this.clearAuto(); this.draft = ''; this._foundCue = ''; this._seatKey = ''; this._rn = undefined;
     if (this.ch) { try { this.ch.unsubscribe(); } catch (e) {} this.ch = null; }
     this.phase = 'none'; this.code = ''; this.host = false; this.roster = []; this.chat = []; this.ready = false; this.advancing = false; this.bannerKey = '';
     clearTimeout(this._trackT); this._trackAt = 0;
@@ -2450,6 +2501,9 @@ const MP = {
     this.phase = 'lobby'; $('mpbar').style.display = 'none'; running = false;
     if (this.cfg.quick) return this.renderDuel('found');
     const need = this.need(), have = this.roster.length;
+    // the lobby is where you wait, so you are probably looking elsewhere when they arrive
+    if (this._rn !== undefined && have > this._rn) sfxJoin();
+    this._rn = have;
     const fmt = (id, label) => '<button class="ghost fmtbtn' + (this.cfg.format === id ? ' on' : '') + '" data-fmt="' + id + '"' + (this.host ? '' : ' disabled') + '>' + label + '</button>';
     const sz = (n, label) => '<button class="ghost fmtbtn' + (this.cfg.teamSize === n ? ' on' : '') + '" data-sz="' + n + '"' + (this.host ? '' : ' disabled') + '>' + label + '</button>';
     show('<h2>Lobby</h2><div class="code">' + esc(this.code) + '</div>' +
@@ -2813,6 +2867,7 @@ const TUT = {
   }
 };
 
+[msg, $('topbar')].forEach(el => { if (el) el.addEventListener('click', uiClick); });
 addEventListener('keydown', e => {
   if (e.metaKey || e.ctrlKey || e.altKey) return;
   const typing = e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA');
