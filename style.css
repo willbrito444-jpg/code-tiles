@@ -431,6 +431,14 @@ ol.bb li b { font-variant-numeric:tabular-nums; }
 ol.bb li.g .rk { color:#ffd84d; } ol.bb li.s .rk { color:#d8e2ee; } ol.bb li.b .rk { color:#e0a06a; }
 ol.bb li.me { background:rgba(92,200,255,.12); outline:1px solid rgba(92,200,255,.35); color:var(--acc); font-weight:800; }
 ol.bb li.me .rk { color:var(--acc); }
+/* the row your run just moved, lit for long enough to find it and no longer */
+ol.bb li.me.fresh { outline:2px solid var(--acc); color:#eaf7ff; animation:lbglow 1.5s ease-in-out 3; }
+ol.bb li.me.fresh.pb::after { content:'new best'; font-size:9px; font-weight:800; letter-spacing:.5px;
+  color:#06111a; background:var(--gold); border-radius:5px; padding:2px 5px; }
+@keyframes lbglow {
+  0%, 100% { box-shadow:0 0 0 2px rgba(92,200,255,.14), 0 0 10px rgba(92,200,255,.25); }
+  50% { box-shadow:0 0 0 4px rgba(92,200,255,.3), 0 0 26px rgba(92,200,255,.75); }
+}
 .lbgap { text-align:center; color:#46525f; font-size:13px; letter-spacing:2px; line-height:1; padding:3px 0 1px; }
 .myrank { display:flex; align-items:center; gap:8px; padding:5px 9px; border-radius:8px; margin-top:2px;
   background:#16202c; border:1px solid #2f506b; }
