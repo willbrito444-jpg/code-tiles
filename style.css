@@ -28,6 +28,9 @@ canvas, #pad { touch-action:none; }
 kbd { display:inline-block; padding:1px 7px; border:1px solid #2b3440; border-bottom-width:3px; border-radius:6px; background:#161d27; color:var(--fg); font-size:12px; }
 button { font:inherit; cursor:pointer; border:1px solid #273039; background:linear-gradient(180deg,#1b232e,#141b24); color:var(--fg); border-radius:10px; }
 button:disabled { opacity:.45; cursor:default; }
+/* a second action that should not read as loud as the one beside it */
+button.dim { color:var(--dim); border-color:#1f2731; background:none; }
+button.dim:hover { color:var(--fg); border-color:#303a45; }
 .primary { padding:12px 28px; font-size:16px; background:linear-gradient(180deg,var(--acc),#2f9fe0); color:#06111a; border:0; font-weight:800; box-shadow:0 6px 20px rgba(92,200,255,.35); }
 .ghost { padding:10px 20px; font-size:14px; font-weight:800; }
 .small { padding:5px 10px; font-size:11px; font-weight:800; }
