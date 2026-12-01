@@ -577,20 +577,39 @@ function LB_HTML(body) {
     lmodes + tabs + '<div id="lbbody">' + (body || '') + '</div></div>';
 }
 // what changed lately, on the home screen where people land
+// newest first. each one carries its date and a small scene of the thing itself,
+// because a picture of the TV mark explains it faster than a sentence about it
 const NEWS = [
-  '1V1S AND 2V2S NOW AVAILABLE FOR PLAYERS WITH AN ACCOUNT',
-  'GLOBAL CHAT ADDED',
-  'NEW REPLAY FEATURE ADDED'
+  { d: '1 Dec 2026', t: 'NEW REPLAY FEATURE ADDED',
+    b: 'See a \ud83d\udcfa beside a score? Press it. The whole run plays back \u2014 every tile, every freeze, in their colours and their sound.',
+    art: '<div class="nart"><div class="nbig">\ud83d\udcfa</div>' +
+      '<ol class="bb nmock"><li><span class="rk">#1</span><span class="nm">WSYZKADXZ</span>' +
+      '<button class="tv nblink">\ud83d\udcfa</button><b>208</b></li></ol>' +
+      '<div class="ncap">press the mark, watch the run</div></div>' },
+  { d: '29 Nov 2026', t: 'GLOBAL CHAT ADDED',
+    b: 'One room, everyone in it. Talk between games, and tap any name to see who you are up against.',
+    art: '<div class="nart"><div class="nbig">\ud83d\udcac \ud83c\udf10</div>' +
+      '<div class="nchat"><div><b>WILL</b> new global chat feature :)</div>' +
+      '<div><b>BIGFATCHUD</b> fr</div></div>' +
+      '<div class="ncap">everyone, one room</div></div>' },
+  { d: '25 Nov 2026', t: '1V1S AND 2V2S NOW AVAILABLE FOR PLAYERS WITH AN ACCOUNT',
+    b: 'Same tiles, same seed, nowhere to hide. Queue on your own or bring a teammate and settle it.',
+    art: '<div class="nart"><div class="nbig">\u2694\ufe0f</div>' +
+      '<div class="nvs"><span class="np a">YOU</span><span class="nvsx">VS</span><span class="np b">THEM</span></div>' +
+      '<div class="ncap">1v1 \u00b7 2v2 \u00b7 identical tiles</div></div>' }
 ];
 const NEWS_HTML = () => '<div id="news"><h4>\ud83d\udce3 NEWS<button class="small" id="newsview">view</button></h4><ul>' +
-  NEWS.map(n => '<li>' + esc(n) + '</li>').join('') + '</ul></div>';
+  NEWS.map(n => '<li>' + esc(n.t) + '</li>').join('') + '</ul></div>';
 // one item at a time, in the middle of the screen, arrows to flick and Esc to leave
 let newsAt = 0;
 function newsScreen(i) {
   newsAt = Math.max(0, Math.min(NEWS.length - 1, i | 0));
+  const n = NEWS[newsAt];
   show('<h1>News</h1>' +
-    '<div class="newsbig"><div class="nnum">' + (newsAt + 1) + ' of ' + NEWS.length + '</div>' +
-    '<div class="ntext">' + esc(NEWS[newsAt]) + '</div></div>' +
+    '<div class="newsbig"><div class="nnum">' + (newsAt + 1) + ' of ' + NEWS.length +
+    '<span class="ndate">' + esc(n.d) + '</span></div>' +
+    '<div class="ntext">' + esc(n.t) + '</div>' + n.art +
+    '<div class="nblurb">' + esc(n.b) + '</div></div>' +
     '<div class="row"><button class="ghost" id="nprev"' + (newsAt ? '' : ' disabled') + '>\u2039 back</button>' +
     '<button class="ghost" id="nnext"' + (newsAt < NEWS.length - 1 ? '' : ' disabled') + '>next \u203a</button></div>' +
     '<div class="row"><button class="ghost dim" id="bk">Close</button></div>' +
