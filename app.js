@@ -141,8 +141,9 @@ function saveBinds() {
 /* ---------- helpers ---------- */
 function mulberry32(a) { return function () { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
 let AC = null;
+let SFXON = ls.get('codeTilesSfx', '1') !== '0';
 function beep(f, d = .08, type = 'square', g = .08) {
-  if (!AC) return;
+  if (!AC || !SFXON) return;
   try { const o = AC.createOscillator(), v = AC.createGain(); o.type = type; o.frequency.value = f; v.gain.setValueAtTime(g, AC.currentTime); v.gain.exponentialRampToValueAtTime(.0001, AC.currentTime + d); o.connect(v).connect(AC.destination); o.start(); o.stop(AC.currentTime + d); } catch (e) {}
 }
 function audioOn() { try { if (!AC) AC = new (window.AudioContext || window.webkitAudioContext)(); AC.resume(); } catch (e) {} }
@@ -153,7 +154,7 @@ function sfxJoin() { beep(520, .07, 'triangle', .09); setTimeout(() => beep(700,
 // the button that starts a run gets a charge: the same climb as before, just lower and
 // less bright, so it reads as a wind-up rather than a chirp
 function sfxStart() {
-  if (!AC) return;
+  if (!AC || !SFXON) return;
   try {
     const t = AC.currentTime, o = AC.createOscillator(), f = AC.createBiquadFilter(), v = AC.createGain();
     o.type = 'sawtooth';
@@ -170,7 +171,7 @@ function sfxStart() {
 // backing out is not the same gesture as choosing something, so it does not get the same
 // sound: shorter, quieter, falling away rather than landing
 function sfxBack() {
-  if (!AC) return;
+  if (!AC || !SFXON) return;
   try {
     const t = AC.currentTime, o = AC.createOscillator(), v = AC.createGain();
     o.type = 'sine';
@@ -188,9 +189,9 @@ function sfxBack() {
    mix (reverb bus, stereo delay, compressor) for no per-frame cost, and looping one
    buffer means moving between menus never restarts the piece. the render's tail is
    folded back over its own head, so the loop point has no seam. */
-const MUSIC = { buf: null, src: null, g: null, on: false, busy: false };
+const MUSIC = { pcm: null, buf: null, src: null, g: null, on: false, busy: false };
 let MUSICON = ls.get('codeTilesMusic', '1') !== '0';
-const MUS_SR = 32000, MUS_BPM = 90;
+const MUS_SR = 24000, MUS_BPM = 90;
 const MUS_BEAT = 60 / MUS_BPM, MUS_BAR = MUS_BEAT * 4, MUS_8TH = MUS_BEAT / 2;
 const MUS_BARS = 32, MUS_LOOP = MUS_BARS * MUS_BAR, MUS_TAIL = 4;
 // two bars each, round twice: Dm9 Bbmaj7 Fmaj7 Csus2 Dm9 Gm9 Bbmaj7 Asus4
@@ -300,8 +301,10 @@ function musTick(c, dest, nb, t, amp, pan) {
   sN.connect(f); f.connect(g); g.connect(p); p.connect(dest);
   sN.start(t); sN.stop(t + 0.06);
 }
+// no AudioContext needed to render: this runs at load, while the page is still being
+// read, so the piece is sitting ready by the time anything is clicked
 function musRender() {
-  if (MUSIC.buf || MUSIC.busy || !AC) return;
+  if (MUSIC.pcm || MUSIC.busy) return;
   if (typeof OfflineAudioContext === 'undefined') return;
   MUSIC.busy = true;
   try {
@@ -355,13 +358,14 @@ function musRender() {
     c.startRendering().then(r => {
       // fold the tail back over the head: the reverb and the last pad carry across the
       // loop point instead of being cut off at it
-      const n = Math.round(MUS_LOOP * MUS_SR), out = AC.createBuffer(2, n, MUS_SR);
+      const n = Math.round(MUS_LOOP * MUS_SR), pcm = [];
       for (let k = 0; k < 2; k++) {
-        const src = r.getChannelData(k), dst = out.getChannelData(k);
+        const src = r.getChannelData(k), dst = new Float32Array(n);
         dst.set(src.subarray(0, n));
         for (let i = n; i < src.length; i++) dst[i - n] += src[i];
+        pcm.push(dst);
       }
-      MUSIC.buf = out; MUSIC.busy = false;
+      MUSIC.pcm = pcm; MUSIC.busy = false;
       if (PREVIEW) console.log('[ct] music rendered, ' + (n / MUS_SR).toFixed(1) + 's');
       musicStart();
     }).catch(() => { MUSIC.busy = false; });
@@ -369,7 +373,12 @@ function musRender() {
 }
 function musicStart() {
   if (!MUSICON || !AC) return;
-  if (!MUSIC.buf) return musRender();
+  if (!MUSIC.buf) {
+    if (!MUSIC.pcm) return musRender();
+    MUSIC.buf = AC.createBuffer(2, MUSIC.pcm[0].length, MUS_SR);
+    MUSIC.buf.getChannelData(0).set(MUSIC.pcm[0]);
+    MUSIC.buf.getChannelData(1).set(MUSIC.pcm[1]);
+  }
   const t = AC.currentTime;
   if (!MUSIC.src) {
     // one source for the whole session: stopping is a fade, never a restart, so coming
@@ -398,6 +407,17 @@ function musicStop(fade) {
     MUSIC.g.gain.exponentialRampToValueAtTime(0.00001, t + d);
   } catch (e) {}
 }
+const SFX_HTML = () => '<div class="bnpicks">' + [['1', '\ud83d\udd0a', 'On'], ['0', '\ud83d\udd07', 'Off']].map(o =>
+  '<button class="thmpick sfxpick' + (SFXON === (o[0] === '1') ? ' on' : '') + '" data-s2="' + o[0] + '">' +
+  '<span class="sndi">' + o[1] + '</span><span class="thmn">' + o[2] + '</span></button>').join('') + '</div>';
+function bindSfxOn() {
+  document.querySelectorAll('.sfxpick').forEach(b => b.onclick = () => {
+    SFXON = b.dataset.s2 === '1';
+    ls.set('codeTilesSfx', b.dataset.s2);
+    document.querySelectorAll('.sfxpick').forEach(x => x.classList.toggle('on', x === b));
+    if (SFXON) { audioOn(); sfxPress(); }
+  });
+}
 const MUSIC_HTML = () => '<div class="bnpicks">' + [['1', '\ud83c\udfb5', 'On'], ['0', '\ud83d\udd07', 'Off']].map(o =>
   '<button class="thmpick muspick' + (MUSICON === (o[0] === '1') ? ' on' : '') + '" data-m="' + o[0] + '">' +
   '<span class="sndi">' + o[1] + '</span><span class="thmn">' + o[2] + '</span></button>').join('') + '</div>';
@@ -412,14 +432,19 @@ function bindMusic() {
 // one tick decides it, so no screen has to remember to turn it off
 setInterval(() => {
   if (!AC) return;
+  // chrome can hand back a suspended context, which is why switching tabs and back
+  // sometimes 'fixed' it. nudge it every tick instead of waiting for that.
+  if (AC.state === 'suspended') { try { AC.resume(); } catch (e) {} }
   const quiet = !MUSICON || running || REPLAY || TUTOR || document.hidden ||
     MP.phase === 'countdown' || MP.phase === 'playing';
   if (quiet) musicStop(0.5); else musicStart();
 }, 250);
+// kick the render off now rather than on the first press
+musRender();
 // something heavy landing on loose rock: a sine falling through the floor with a
 // short grinding tail over it, cut off rather than allowed to ring
 function sfxCrash() {
-  if (!AC) return;
+  if (!AC || !SFXON) return;
   try {
     const t = AC.currentTime;
     const o = AC.createOscillator(), g = AC.createGain();
@@ -443,7 +468,7 @@ function sfxCrash() {
 }
 // winning something should sound like winning it: a rising major figure over a swell
 function sfxWin() {
-  if (!AC) return;
+  if (!AC || !SFXON) return;
   try {
     const t = AC.currentTime;
     // a low hit first, so the figure lands on something rather than floating in
@@ -505,7 +530,7 @@ function celebrate() {
 }
 // every other press: short, dry, pitched down so it reads as a button and not a note
 function sfxPress() {
-  if (!AC) return;
+  if (!AC || !SFXON) return;
   try {
     const t = AC.currentTime, o = AC.createOscillator(), v = AC.createGain();
     o.type = 'triangle';
@@ -532,7 +557,7 @@ function uiClick(e) {
 // one reusable slice of white noise: the grit behind drums, punches and clicks
 let NOISE = null;
 function noise(d, g, hp, lp) {
-  if (!AC) return;
+  if (!AC || !SFXON) return;
   try {
     if (!NOISE) {
       NOISE = AC.createBuffer(1, (AC.sampleRate * .4) | 0, AC.sampleRate);
@@ -600,7 +625,7 @@ function bindPal() {
 }
 function applySound(id) { SOUND = (SOUNDS.find(x => x.id === id) || SOUNDS[0]).id; if (lookTmp) return; ls.set('codeTilesSound', SOUND); saveLook(); }
 const soundName = id => (SOUNDS.find(t => t.id === id) || {}).name || 'Classic';
-function sfxHit(l) { if (rpMute) return; (SOUNDS.find(x => x.id === SOUND) || SOUNDS[0]).hit(l); }
+function sfxHit(l) { if (rpMute || !SFXON) return; (SOUNDS.find(x => x.id === SOUND) || SOUNDS[0]).hit(l); }
 const SOUND_HTML = () => '<div id="snd" class="bnpicks">' + SOUNDS.map(t =>
   '<button class="thmpick sndpick' + (SOUND === t.id ? ' on' : '') + '" data-s="' + t.id + '">' +
   '<span class="sndi">' + t.i + '</span><span class="thmn">' + t.name + '</span></button>').join('') + '</div>';
@@ -1001,7 +1026,7 @@ let newsAt = 0, newsDir = 1;
 // a sheet of paper being turned: a short burst of noise, shaped and gone
 function sfxPaper() {
   try {
-    if (!AC) return;
+    if (!AC || !SFXON) return;
     const n = 0.17, buf = AC.createBuffer(1, (AC.sampleRate * n) | 0, AC.sampleRate), d = buf.getChannelData(0);
     for (let i = 0; i < d.length; i++) {
       const t = i / d.length;
@@ -2029,6 +2054,8 @@ function settingsScreen() {
       '<div class="empty">the lanes, and the keys under them, in the colours you pick</div></div>' +
       '<div class="friends"><h4>HIT SOUND</h4>' + SOUND_HTML() +
       '<div class="empty">each set has its own sound per lane \u2014 pick one to hear it</div></div>' +
+      '<div class="friends"><h4>SOUND EFFECTS</h4>' + SFX_HTML() +
+      '<div class="empty">the tiles, the buttons and everything else the game plays at you</div></div>' +
       '<div class="friends"><h4>MENU MUSIC</h4>' + MUSIC_HTML() +
       '<div class="empty">plays on the menus only, and stops the moment a run starts</div></div>' +
       '<div class="friends"><h4>KEYS</h4>' + KEYS_HTML() +
@@ -2043,7 +2070,7 @@ function settingsScreen() {
       '</div>' +
     '</div></div>' +
     '<button class="ghost" id="bk">Back</button>', true);
-  bindTheme(); bindPal(); bindSound(); bindMusic(); bindKeys();
+  bindTheme(); bindPal(); bindSound(); bindSfxOn(); bindMusic(); bindKeys();
   const so = $('sout'); if (so) so.onclick = () => signOut();
   const si = $('sin'); if (si) si.onclick = () => loginScreen('', 'up');
   $('bk').onclick = home;
