@@ -239,7 +239,9 @@ const laneX = l => l * W / LANES;
 function roundRect(x, y, w, h, r) { ctx.beginPath(); ctx.moveTo(x + r, y); ctx.arcTo(x + w, y, x + w, y + h, r); ctx.arcTo(x + w, y + h, x, y + h, r); ctx.arcTo(x, y + h, x, y, r); ctx.arcTo(x, y, x + w, y, r); ctx.closePath(); }
 
 /* ---------- game ---------- */
-let DURATION = +ls.get('codeTilesMode', 30) || 30;
+// 20s is where a first run should land: 10 is over before it teaches you anything,
+// 30 is a long time to be bad at something you have never played
+let DURATION = +ls.get('codeTilesMode', 20) || 20;
 // the tutorial drives the real field, so it has to be told not to record
 let TUTOR = false;
 let tiles = [], score = 0, best = 0, timeLeft = DURATION, running = false, started = false, waitForFirstKey = true;
