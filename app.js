@@ -1226,7 +1226,11 @@ function loginScreen(err, mode) {
         const rows = r.ok ? await r.json() : [];
         me = rows.length ? { id: rows[0].id, username: rows[0].username } : { id: data.session.user.id, username: u };
       }
-      claimGuestRuns();   // the runs played before this account existed are now its own
+      // the runs played before this account existed are now its own, and they go up
+      // before the home screen draws its board - otherwise the one run they signed up
+      // to save is missing from it, and waits for a reload nobody knows to do
+      claimGuestRuns();
+      await flushRuns();
       startPresence(); gchatStart(); await loadFriends(); home();
     } catch (e) { loginScreen(e && e.message ? e.message : 'That did not work.', mode); }
   };
