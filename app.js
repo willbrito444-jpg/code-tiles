@@ -66,13 +66,15 @@ const THEMES = [
   { id: 'food', name: 'Food', m: 1, g: ['🍕', '🍔', '🍩'] }
 ];
 let GLYPH = ['∫', '∑', '√'], THEME = 'calc', GMONO = false;
+// a replay wears the other player's look without it becoming yours
+let lookTmp = false;
 function applyTheme(id) {
   const t = THEMES.find(x => x.id === id) || THEMES[0];
   THEME = t.id; GLYPH = t.g.slice(); GMONO = !!t.m;
-  ls.set('codeTilesTheme', THEME);
+  if (!lookTmp) ls.set('codeTilesTheme', THEME);
   const pad = $('pad'); if (pad) pad.classList.toggle('mono', GMONO);
   document.querySelectorAll('#pad button').forEach((b, i) => { if (b.firstChild) b.firstChild.nodeValue = GLYPH[i]; });
-  saveLook();
+  if (!lookTmp) saveLook();
 }
 // your tiles and your hit sound ride along on your profile, so a friend looking at
 // your card can see what you play with. fire and forget: it is decoration, not state.
@@ -185,9 +187,9 @@ const SOUNDS = [
   { id: 'laser', name: 'Laser', i: '\uD83D\uDEF8', hit: l => { const f = [1400, 1750, 2100][l]; swoop(f, f * .25, .14, 'sawtooth', .13); } }
 ];
 let SOUND = 'classic';
-function applySound(id) { SOUND = (SOUNDS.find(x => x.id === id) || SOUNDS[0]).id; ls.set('codeTilesSound', SOUND); saveLook(); }
+function applySound(id) { SOUND = (SOUNDS.find(x => x.id === id) || SOUNDS[0]).id; if (lookTmp) return; ls.set('codeTilesSound', SOUND); saveLook(); }
 const soundName = id => (SOUNDS.find(t => t.id === id) || {}).name || 'Classic';
-function sfxHit(l) { (SOUNDS.find(x => x.id === SOUND) || SOUNDS[0]).hit(l); }
+function sfxHit(l) { if (rpMute) return; (SOUNDS.find(x => x.id === SOUND) || SOUNDS[0]).hit(l); }
 const SOUND_HTML = () => '<div id="snd" class="bnpicks">' + SOUNDS.map(t =>
   '<button class="thmpick sndpick' + (SOUND === t.id ? ' on' : '') + '" data-s="' + t.id + '">' +
   '<span class="sndi">' + t.i + '</span><span class="thmn">' + t.name + '</span></button>').join('') + '</div>';
@@ -230,7 +232,11 @@ function startRun(opts) {
   lbMode = DURATION; lbFresh = false;
   opts = opts || {};
   audioOn();
-  rng = opts.seed !== undefined ? mulberry32(opts.seed) : Math.random;
+  // a run with no seed cannot be played back, so solo runs get one of their own
+  const seed = opts.seed !== undefined ? opts.seed : (Math.random() * 4294967296) >>> 0;
+  rng = mulberry32(seed);
+  rec = { v: 1, s: seed, d: DURATION, t: THEME, k: SOUND, p: [] };
+  recT0 = 0;
   onRoundEnd = opts.onEnd || null;
   waitForFirstKey = !opts.autoStart;
   tiles = []; score = 0; timeLeft = DURATION; freeze = 0; frozenTotal = 0; misses = 0; wrongLane = -1;
@@ -242,7 +248,14 @@ function startRun(opts) {
 }
 function press(l) {
   if (TUT.wait >= 0) return TUT.onKey(l);
+  if (REPLAY && !rpFeed) return;   // you are watching this one, not playing it
   if (!running || freeze > 0) return;
+  // the whole recording: when each key went down, and which one. the tiles come back
+  // from the seed, so this is all a run needs to be watched again
+  if (rec && rec.p.length < 4000) {
+    if (!recT0) recT0 = performance.now();
+    rec.p.push(Math.round(performance.now() - recT0), l);
+  }
   started = true;
   if (tiles[0] === l) {
     tiles.shift(); addTile(); score++; offset += TILE_H;
@@ -252,7 +265,7 @@ function press(l) {
   hud();
 }
 function loop(now) {
-  if (!running) return;
+  if (!running || REPLAY) return;
   const dt = Math.min((now - last) / 1000, .05); last = now;
   if (started) timeLeft -= dt;
   offset = Math.max(0, offset - SLIDE_SPEED * dt);
@@ -267,7 +280,7 @@ function finish() {
   const inert = PRACTICE || TUTOR;
   const pb = !inert && score > best;
   if (pb) { best = score; ls.set('codeTilesSprint' + DURATION, best); $('best').textContent = best; }
-  const logging = inert ? null : logRun(DURATION, score, misses);
+  const logging = inert ? null : logRun(DURATION, score, misses, rec);
   if (onRoundEnd) { const cb = onRoundEnd; onRoundEnd = null; cb(score); return; }
   soloResult(pb, logging);
 }
@@ -327,7 +340,7 @@ async function fetchBoard(mode, tab) {
   const k = mode + '|' + tab, c = cache[k];
   if (c && Date.now() - c.t < 15000) return c.rows;
   // one call: the top 100 by player, plus your own row when you are below it
-  const r = await rpc('board_top', { p_mode: mode, p_since: sinceIso(tab) });
+  const r = await rpc('board_top_tv', { p_mode: mode, p_since: sinceIso(tab) });
   if (!r.ok) throw new Error('board ' + r.status);
   const rows = await r.json(); cache[k] = { t: Date.now(), rows }; return rows;
 }
@@ -344,7 +357,7 @@ function pendSave() {
   if (pend.length > PEND_MAX) pend = pend.slice(-PEND_MAX);
   ls.set(PEND_KEY, JSON.stringify(pend));
 }
-function logRun(mode, sc, ms) {
+function logRun(mode, sc, ms, rp) {
   if (sc < (LOG_MIN[mode] || 0)) return null;
   // a guest's run waits in the queue with no owner, and is stamped at sign-up
   if (!me && !guest) return null;
@@ -352,6 +365,8 @@ function logRun(mode, sc, ms) {
   // the run carries its own clock: a resend tomorrow still belongs to today's board
   const row = { user_id: me ? me.id : null, username: me ? me.username : null, mode, score: sc, misses: ms,
     created_at: new Date().toISOString() };
+  // only a run that actually has keys in it is worth keeping to watch
+  if (rp && rp.d === mode && rp.p && rp.p.length) row.replay = rp;
   if (MP && MP.cfg && MP.cfg.quick && MP.code && MP.active) { row.match_id = MP.code; row.round = MP.round; }
   pend.push(row); pendSave();
   return flushRuns().then(() => pend.indexOf(row) < 0 ? 'ok' : 'queued');
@@ -365,6 +380,10 @@ async function runLanded(row) {
     return r.ok && (await r.json()).length > 0;
   } catch (e) { return false; }
 }
+// watching a run back: the board plays itself and nothing you press reaches it
+let REPLAY = false, rpFeed = false, rpMute = false, rpBack = null, rpRaf = 0;
+let rpPlay = [], rpIdx = 0, rpT0 = 0, rpLook = null, rpPrevDur = 20, rpRow = null;
+let rec = null, recT0 = 0;
 let flushing = false;
 async function flushRuns() {
   if (flushing || !token || !me) return;
@@ -527,6 +546,14 @@ function LB_HTML(body) {
   return '<div id="lb"><button class="lbt" id="lbopen">leaderboard <span>top 100 ›</span></button>' +
     lmodes + tabs + '<div id="lbbody">' + (body || '') + '</div></div>';
 }
+// what changed lately, on the home screen where people land
+const NEWS = [
+  '1V1S AND 2V2S NOW AVAILABLE FOR PLAYERS WITH AN ACCOUNT',
+  'GLOBAL CHAT ADDED',
+  'NEW REPLAY FEATURE ADDED'
+];
+const NEWS_HTML = () => '<div id="news"><h4>\ud83d\udce3 NEWS</h4><ul>' +
+  NEWS.map(n => '<li>' + esc(n) + '</li>').join('') + '</ul></div>';
 const NOSCORES = tab => 'no scores ' + (tab === 'day' ? 'today' : tab === 'week' ? 'this week' : 'yet') + '. be the first!';
 // set by a run that just landed: the next board render lights your row and scrolls to it,
 // then forgets, so switching mode or window gives you the board back plain
@@ -556,6 +583,99 @@ function renderLb() {
     }
   }).catch(() => { lbFresh = false; const b = $('lbbody'); if (b) b.innerHTML = '<div class="empty">couldn\'t load the board</div>'; });
 }
+/* ---------- watching a run back ---------- */
+// the seed rebuilds the tiles, the recording supplies the keys, and the real renderer
+// draws it. so a replay is the run, not an approximation of it
+async function watchReplay(rid, back) {
+  rpBack = back || home;
+  show('<h1>Replay</h1><div class="waiting">loading\u2026</div>', true);
+  let row = null;
+  try {
+    const r = await rpc('get_replay', { p_id: +rid });
+    const rows = r.ok ? await r.json() : [];
+    row = rows[0];
+  } catch (e) {}
+  if (!row || !row.replay || !row.replay.p || !row.replay.p.length) {
+    show('<h1>Replay</h1><p>That run has no recording to watch.</p>' +
+      '<button class="ghost" id="bk">Back</button>', true);
+    $('bk').onclick = () => { const b = rpBack || home; rpBack = null; b(); };
+    return;
+  }
+  startReplay(row);
+}
+function startReplay(row) {
+  const rp = row.replay;
+  MP.leave(); PRACTICE = false; TUTOR = false;
+  running = false;                 // stop any loop still in the air before taking over
+  REPLAY = true; rpMute = false; rpRow = row;
+  // their tiles and their sound, worn for as long as the replay lasts
+  rpLook = { t: THEME, k: SOUND };
+  lookTmp = true;
+  if (rp.t) applyTheme(rp.t);
+  if (rp.k) applySound(rp.k);
+  audioOn();
+  rpPrevDur = DURATION; DURATION = rp.d || 20;
+  rng = mulberry32((rp.s || 0) >>> 0);
+  tiles = []; score = 0; timeLeft = DURATION; freeze = 0; frozenTotal = 0; misses = 0;
+  wrongLane = -1; offset = 0; note = 0; lastLane = -1;
+  for (let i = 0; i < 24; i++) addTile();
+  running = true; started = false; onRoundEnd = null;
+  rpPlay = rp.p; rpIdx = 0; rpT0 = 0;
+  msg.style.display = 'none'; escHint(false);
+  rpBar(); hud(); resize(); draw();
+  rpRaf = requestAnimationFrame(rpLoop);
+}
+function rpLoop(now) {
+  if (!REPLAY) return;
+  if (!rpT0) { rpT0 = now; last = now; }
+  const dt = Math.min((now - last) / 1000, .05); last = now;
+  const t = now - rpT0;
+  // every key whose moment has arrived, in order, through the same press() a player uses
+  while (rpIdx < rpPlay.length && rpPlay[rpIdx] <= t) {
+    const lane = rpPlay[rpIdx + 1]; rpIdx += 2;
+    rpFeed = true; press(lane); rpFeed = false;
+  }
+  if (started) timeLeft -= dt;
+  offset = Math.max(0, offset - SLIDE_SPEED * dt);
+  if (freeze > 0) { frozenTotal += Math.min(freeze, dt); freeze -= dt; if (freeze <= 0) { freeze = 0; wrongLane = -1; } }
+  hud(); draw();
+  if (timeLeft <= 0) { timeLeft = 0; hud(); draw(); return rpEnd(); }
+  rpRaf = requestAnimationFrame(rpLoop);
+}
+// the strip over the board: whose run it is, the sound switch, and the way out
+function rpBar() {
+  let b = $('rpbar');
+  if (!b) { b = document.createElement('div'); b.id = 'rpbar'; field.appendChild(b); }
+  b.innerHTML = '<span class="rpt">\ud83d\udcfa REPLAY</span>' +
+    '<b>' + esc((rpRow && rpRow.username) || '') + '</b>' +
+    '<span class="rps">' + ((rpRow && rpRow.score) | 0) + ' in ' + ((rpRow && rpRow.mode) | 0) + 's</span>' +
+    '<button class="small" id="rpmute">' + (rpMute ? '\ud83d\udd07 sound off' : '\ud83d\udd0a sound on') + '</button>' +
+    '<button class="small" id="rpx"><kbd>Esc</kbd> exit</button>';
+  $('rpmute').onclick = () => { rpMute = !rpMute; rpBar(); };
+  $('rpx').onclick = () => rpStop();
+}
+function rpEnd() {
+  running = false;
+  show('<h1>Replay</h1><div class="big">' + score + '</div>' +
+    '<p>' + esc((rpRow && rpRow.username) || '') + ' \u00b7 ' + ((rpRow && rpRow.mode) | 0) + 's' +
+    (misses ? ' \u00b7 ' + misses + ' missed' : ' \u00b7 no misses') + '</p>' +
+    '<div class="row"><button class="primary" id="rpagain">Watch again</button>' +
+    '<button class="ghost" id="rpout">Back</button></div>', true);
+  $('rpagain').onclick = () => startReplay(rpRow);
+  $('rpout').onclick = () => rpStop();
+}
+// everything the replay borrowed goes back: your tiles, your sound, your mode
+function rpStop() {
+  if (rpRaf) cancelAnimationFrame(rpRaf);
+  rpRaf = 0; REPLAY = false; rpFeed = false; running = false; rpMute = false;
+  if (rpLook) { applyTheme(rpLook.t); applySound(rpLook.k); rpLook = null; }
+  lookTmp = false;
+  DURATION = rpPrevDur; timeLeft = DURATION;
+  const bar = $('rpbar'); if (bar) bar.remove();
+  rpRow = null;
+  const b = rpBack || home; rpBack = null; b();
+}
+
 // a hundred rows in a box eight deep: the one that moved has to come to you, lit,
 // or the board after a run is the same wall of other people's names it was before
 function lightMyRow(box, pb, sc) {
@@ -577,7 +697,9 @@ let bsMode = 0, bsTab = '';
 function bbRow(r) {
   const n = r.rnk, cls = (n === 1 ? 'g' : n === 2 ? 's' : n === 3 ? 'b' : '') + (r.mine ? ' me' : '');
   return '<li class="' + cls.trim() + '"' + (r.uid ? ' data-prof="' + r.uid + '"' : '') + '><span class="rk">#' + n + '</span><span class="nm">' +
-    esc((r.username || 'anon').slice(0, 18)) + '</span><b>' + (r.best | 0) + '</b></li>';
+    esc((r.username || 'anon').slice(0, 18)) + '</span>' +
+    (r.rep && r.rid ? '<button class="tv" data-rep="' + r.rid + '" title="watch this run">\ud83d\udcfa</button>' : '') +
+    '<b>' + (r.best | 0) + '</b></li>';
 }
 function boardScreen(mode, tab) {
   bsMode = mode || bsMode || DURATION; bsTab = tab || bsTab || lbTab;
@@ -607,6 +729,13 @@ addEventListener('error', e => { lastErr = (e.message || 'error') + ' @' + Strin
 addEventListener('unhandledrejection', e => { lastErr = 'promise: ' + ((e.reason && e.reason.message) || e.reason || ''); });
 document.addEventListener('click', e => {
   if (!e.target.closest) return;
+  // the mark sits inside the row, so it has to be taken first or the profile opens
+  const tv = e.target.closest('[data-rep]');
+  if (tv) {
+    e.stopPropagation();
+    const from = $('bigboard') ? () => boardScreen(bsMode, bsTab) : home;
+    return watchReplay(tv.dataset.rep, from);
+  }
   const who = e.target.closest('[data-prof]');
   // a guest tapping a name gets told why nothing opens, rather than nothing
   if (who && who.dataset.prof && guest) return wantAccount('Player profiles come with an account.');
@@ -646,6 +775,7 @@ function escHint(on) {
   e.style.display = on && !onHome ? 'flex' : 'none';
 }
 function escBack() {
+  if (REPLAY) return rpStop();
   // not mid-round: walking out there leaves the others waiting on a score
   // that never arrives. between rounds and on the result screens it is fine.
   if (MP.phase === 'countdown' || MP.phase === 'playing') return;
@@ -1313,6 +1443,7 @@ function home() {
     KEYS_HTML() +
     // board and chat are much the same size, so they pair up side by side
     '<div class="homerow">' + LB_HTML() + (guest ? GUEST_CHAT_HTML() : GCHAT_HTML()) + '</div>' +
+    NEWS_HTML() +
     (guest
       ? '<p>Playing as a guest \u00b7 <a href="#" id="gsign2" style="color:var(--acc)">create an account</a> to save runs, add friends and play 1v1<br>'
       : '<p>Signed in as <b>' + esc(me ? me.username : '') + '</b> \u00b7 <a href="#" id="out" style="color:var(--dim)">sign out</a><br>') +
@@ -2541,6 +2672,8 @@ addEventListener('keydown', e => {
   if (e.metaKey || e.ctrlKey || e.altKey) return;
   const typing = e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA');
   if (typing && e.key !== 'Escape') return;
+  // a replay is watched, not played: the only key it answers to is the way out
+  if (REPLAY) { if (e.key === 'Escape') { e.preventDefault(); rpStop(); } return; }
   // a guest plays with the keyboard too — this guard is only here to keep keystrokes
   // off the board while the sign-in form is up
   if (!me && !guest) return;
