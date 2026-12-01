@@ -530,7 +530,7 @@ function LB_HTML(body) {
 const NOSCORES = tab => 'no scores ' + (tab === 'day' ? 'today' : tab === 'week' ? 'this week' : 'yet') + '. be the first!';
 // set by a run that just landed: the next board render lights your row and scrolls to it,
 // then forgets, so switching mode or window gives you the board back plain
-let lbFresh = false;
+let lbFresh = false, lbScore = -1;
 function renderLb() {
   const el = $('lb'); if (!el) return;
   el.outerHTML = LB_HTML('<div class="empty">loading…</div>');
@@ -544,13 +544,18 @@ function renderLb() {
       + (mine && mine.rnk > 100
         ? '<div class="lbgap">⋯</div><ol class="bb pinned">' + bbRow(mine) + '</ol>'
         : '');
-    if (lbFresh) { lightMyRow(b, lbFresh === 'pb'); lbFresh = false; }
+    if (lbFresh) { lightMyRow(b, lbFresh === 'pb', lbScore); lbFresh = false; }
   }).catch(() => { lbFresh = false; const b = $('lbbody'); if (b) b.innerHTML = '<div class="empty">couldn\'t load the board</div>'; });
 }
 // a hundred rows in a box eight deep: the one that moved has to come to you, lit,
 // or the board after a run is the same wall of other people's names it was before
-function lightMyRow(box, pb) {
-  const li = box.querySelector('li.me'); if (!li) return;
+function lightMyRow(box, pb, sc) {
+  // every run of yours on the board is a row of yours, and the board carries no run id,
+  // so the run just played is the row of yours showing its score. a run that did not
+  // make the top 100 has no row at all: light nothing rather than light the wrong one
+  const li = [...box.querySelectorAll('li.me')]
+    .find(r => +((r.querySelector('b') || {}).textContent) === sc);
+  if (!li) return;
   li.classList.add('fresh'); if (pb) li.classList.add('pb');
   const ol = li.closest('ol.bb'); if (!ol || ol.scrollHeight <= ol.clientHeight + 2) return;
   ol.scrollTop += li.getBoundingClientRect().top - ol.getBoundingClientRect().top
@@ -1436,7 +1441,7 @@ async function profileScreen() {
 }
 
 function soloResult(pb, logging) {
-  const worth = score >= (LOG_MIN[DURATION] || 0);
+  const worth = score >= (LOG_MIN[DURATION] || 0), sc = score;
   show('<h1>' + (pb ? 'New PB!' : 'Time!') + '</h1><div class="big">' + score + '</div>' +
     '<p>tiles in ' + DURATION + ' s \u00b7 ' + (score / DURATION).toFixed(1) + ' per second \u00b7 best ' + best +
     (frozenTotal > 0 ? '<br>projected without the ' + frozenTotal.toFixed(1) + ' s frozen: <b>' + (projected() || score) + '</b>' : '') + '</p>' +
@@ -1452,7 +1457,7 @@ function soloResult(pb, logging) {
     // a run that has not gone yet is not a run that is lost: say so
     el.innerHTML = r === 'ok' ? '<span class="ok">added to the leaderboard \u2713</span>'
       : '<span class="warn">saved \u2014 it goes up as soon as you are back online</span>';
-    if (r === 'ok') { lbFresh = pb ? 'pb' : 'row'; renderLb(); }
+    if (r === 'ok') { lbFresh = pb ? 'pb' : 'row'; lbScore = sc; renderLb(); }
   });
   // never leave the spinner running: with no account there is nothing to log to
   else if (worth) { const el = $('logst'); if (el) el.innerHTML = '<span class="warn">sign in to put runs on the board</span>'; }
