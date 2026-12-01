@@ -1229,8 +1229,11 @@ function loginScreen(err, mode) {
     (err ? '<div class="err">' + esc(err) + '</div>' : '') +
     '<div class="row"><button class="primary" id="doit">' + (mode === 'up' ? 'Create account' : 'Sign in') + '</button></div>' +
     '<div class="row"><button class="ghost" id="swap">' + (mode === 'up' ? 'I already have an account' : 'Create an account') + '</button></div>' +
+    // nobody should hit this screen and find the only way on is through it
+    '<p><a href="#" id="asguest" style="color:var(--dim)">play as a guest</a></p>' +
     '<p>Passwords need 4 characters or more.</p>', true);
   $('swap').onclick = () => loginScreen('', mode === 'up' ? 'in' : 'up');
+  $('asguest').onclick = e => { e.preventDefault(); guest = true; home(); };
   const go = async () => {
     const u = ($('u').value || '').trim().toUpperCase(), p = $('p').value || '';
     if (!u.length) return loginScreen('Enter a username.', mode);
