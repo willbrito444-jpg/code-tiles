@@ -2814,7 +2814,8 @@ const MP = {
       // lands after it rather than replacing it
       const champ = this.wins.A > this.wins.B ? 'A' : this.wins.B > this.wins.A ? 'B' : 'tie';
       const series = '<div class="pips">' + pips + '</div>' +
-        '<p>Series: <b style="color:var(--acc)">' + this.wins.A + '</b> \u2013 <b style="color:#ffa657">' + this.wins.B + '</b></p>';
+        '<p class="seriesline">Series <b style="color:var(--acc)">' + this.wins.A + '</b>' +
+        '<i>\u2013</i><b style="color:#ffa657">' + this.wins.B + '</b></p>';
       const ctl = p.done
         ? series +
           '<p class="tag">' + (this.cfg.format === 'triathlon' ? 'best of 3 \u00b7 10s, 20s, 30s' : 'best of ' + this.totalRounds() + ' \u00b7 ' + this.cfg.mode + 's') +
