@@ -216,7 +216,7 @@ function musBass(hz, t) {
   o.type = 'sine'; o.frequency.value = hz;
   f.type = 'lowpass'; f.frequency.value = 430;
   g.gain.setValueAtTime(0.0001, t);
-  g.gain.linearRampToValueAtTime(0.1, t + 0.07);
+  g.gain.linearRampToValueAtTime(0.14, t + 0.07);
   g.gain.exponentialRampToValueAtTime(0.0001, t + 0.95);
   o.connect(f); f.connect(g); g.connect(MUSIC.dry);
   o.start(t); o.stop(t + 1);
@@ -225,7 +225,7 @@ function musLead(hz, t) {
   const o = AC.createOscillator(), g = AC.createGain();
   o.type = 'triangle'; o.frequency.value = hz;
   g.gain.setValueAtTime(0.0001, t);
-  g.gain.linearRampToValueAtTime(0.055, t + 0.04);
+  g.gain.linearRampToValueAtTime(0.085, t + 0.04);
   g.gain.exponentialRampToValueAtTime(0.0001, t + 1.9);
   o.connect(g); g.connect(MUSIC.dry); g.connect(MUSIC.wet);
   o.start(t); o.stop(t + 2);
@@ -240,8 +240,8 @@ function musSchedule(t0) {
       const o = AC.createOscillator(), g = AC.createGain();
       o.type = 'triangle'; o.frequency.value = hz; o.detune.value = (i - 1) * 6;
       g.gain.setValueAtTime(0.0001, base);
-      g.gain.linearRampToValueAtTime(0.05, base + 2.2);
-      g.gain.setValueAtTime(0.05, base + hold - 1.4);
+      g.gain.linearRampToValueAtTime(0.075, base + 2.2);
+      g.gain.setValueAtTime(0.075, base + hold - 1.4);
       g.gain.linearRampToValueAtTime(0.0001, base + hold + 1.1);
       o.connect(g); g.connect(MUSIC.dry); g.connect(MUSIC.wet);
       o.start(base); o.stop(base + hold + 1.3);
@@ -262,7 +262,7 @@ function musicStart() {
     const t = AC.currentTime;
     const g = AC.createGain();
     g.gain.setValueAtTime(0.0001, t);
-    g.gain.exponentialRampToValueAtTime(0.5, t + 2.5);
+    g.gain.exponentialRampToValueAtTime(0.7, t + 2.2);
     g.connect(AC.destination);
     const dry = AC.createGain(); dry.gain.value = 0.72; dry.connect(g);
     const conv = musReverb(), wet = AC.createGain(), wetg = AC.createGain();
@@ -271,6 +271,7 @@ function musicStart() {
     MUSIC.g = g; MUSIC.dry = dry; MUSIC.wet = wet; MUSIC.on = true;
     MUSIC.nodes = [g, dry, wet, conv, wetg];
     musSchedule(t + 0.1);
+    if (PREVIEW) console.log('[ct] music start, ctx ' + AC.state);
   } catch (e) { MUSIC.on = false; }
 }
 const MUSIC_HTML = () => '<div class="bnpicks">' + [['1', '\ud83c\udfb5', 'On'], ['0', '\ud83d\udd07', 'Off']].map(o =>
@@ -287,6 +288,7 @@ function bindMusic() {
 function musicStop(fade) {
   if (!MUSIC.on) return;
   MUSIC.on = false;
+  if (PREVIEW) console.log('[ct] music stop');
   clearTimeout(MUSIC.timer);
   const g = MUSIC.g, nodes = MUSIC.nodes, d = fade === undefined ? 1.1 : fade;
   MUSIC.g = null; MUSIC.dry = null; MUSIC.wet = null; MUSIC.nodes = [];
@@ -3110,6 +3112,14 @@ const TUT = {
 };
 
 [msg, $('topbar')].forEach(el => { if (el) el.addEventListener('click', uiClick); });
+// browsers refuse all sound until the page has been interacted with once. a button is
+// too late: this takes the first click, tap or key anywhere, so the music comes up as
+// soon as the page is touched at all rather than when something is pressed.
+['pointerdown', 'keydown', 'touchstart'].forEach(ev =>
+  addEventListener(ev, function wake() {
+    ['pointerdown', 'keydown', 'touchstart'].forEach(e2 => removeEventListener(e2, wake));
+    audioOn();
+  }, { once: false, capture: true }));
 addEventListener('keydown', e => {
   if (e.metaKey || e.ctrlKey || e.altKey) return;
   const typing = e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA');
