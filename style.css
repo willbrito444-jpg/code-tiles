@@ -456,6 +456,7 @@ ol.bb li .tv:hover { border-color:var(--acc); background:rgba(92,200,255,.3); }
 #rpbar .rpt { color:var(--acc); font-weight:800; letter-spacing:.5px; }
 #rpbar b { color:var(--fg); }
 #rpbar .rps { color:var(--dim); }
+#rpbar .rpd { color:var(--dim); opacity:.7; }
 #rpbar #rpmute { margin-left:auto; }
 /* what changed lately */
 #news { position:absolute; left:16px; top:206px; width:228px; min-height:168px; border:1px solid var(--line);
