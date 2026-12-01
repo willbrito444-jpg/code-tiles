@@ -583,7 +583,7 @@ function LB_HTML(body) {
 // because a picture of the TV mark explains it faster than a sentence about it
 const NEWS = [
   { d: '1 Dec 2026', t: 'NEW REPLAY FEATURE ADDED',
-    b: 'See a \ud83d\udcfa beside a score? Press it. The whole run plays back \u2014 every tile, every freeze, in their colours and their sound.',
+    b: 'See a TV mark beside a score? Press it. The whole run plays back, every tile and every freeze, in their colours and their sound.',
     art: '<div class="nart"><div class="nbig">\ud83d\udcfa</div>' +
       '<ol class="bb nmock"><li><span class="rk">#1</span><span class="nm">WSYZKADXZ</span>' +
       '<button class="tv nblink">\ud83d\udcfa</button><b>208</b></li></ol>' +
@@ -603,24 +603,53 @@ const NEWS = [
 const NEWS_HTML = () => '<div id="news"><h4>\ud83d\udce3 NEWS</h4><ul>' +
   NEWS.map(n => '<li>' + esc(n.t) + '</li>').join('') + '</ul>' +
   '<button id="newsview">VIEW</button></div>';
-// one item at a time, in the middle of the screen, arrows to flick and Esc to leave
-let newsAt = 0;
-function newsScreen(i) {
-  newsAt = Math.max(0, Math.min(NEWS.length - 1, i | 0));
+// the news lays over the home screen rather than replacing it, so the page you were
+// looking at carries on moving behind the paper
+let newsAt = 0, newsDir = 1;
+// a sheet of paper being turned: a short burst of noise, shaped and gone
+function sfxPaper() {
+  try {
+    if (!AC) return;
+    const n = 0.17, buf = AC.createBuffer(1, (AC.sampleRate * n) | 0, AC.sampleRate), d = buf.getChannelData(0);
+    for (let i = 0; i < d.length; i++) {
+      const t = i / d.length;
+      d[i] = (Math.random() * 2 - 1) * Math.pow(1 - t, 2.4) * (0.35 + 0.65 * Math.sin(t * 7));
+    }
+    const src = AC.createBufferSource(); src.buffer = buf;
+    const bp = AC.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = 2600; bp.Q.value = 0.7;
+    const g = AC.createGain(); g.gain.value = 0.16;
+    src.connect(bp); bp.connect(g); g.connect(AC.destination); src.start();
+  } catch (e) {}
+}
+function newsPaper() {
   const n = NEWS[newsAt];
-  show('<h1>News</h1>' +
-    '<div class="newsbig"><div class="nnum">' + (newsAt + 1) + ' of ' + NEWS.length +
-    '<span class="ndate">' + esc(n.d) + '</span></div>' +
-    '<div class="ntext">' + esc(n.t) + '</div>' + n.art +
-    '<div class="nblurb">' + esc(n.b) + '</div></div>' +
-    '<div class="row"><button class="ghost" id="nprev"' + (newsAt ? '' : ' disabled') + '>\u2039 back</button>' +
-    '<button class="ghost" id="nnext"' + (newsAt < NEWS.length - 1 ? '' : ' disabled') + '>next \u203a</button></div>' +
-    '<div class="row"><button class="ghost dim" id="bk">Close</button></div>' +
-    '<p><kbd>\u2190</kbd> <kbd>\u2192</kbd> to flick through \u00b7 <kbd>Esc</kbd> to close</p>', true);
+  return '<div class="npaper' + (newsDir < 0 ? ' back' : '') + '" id="npaper">' +
+    '<div class="nhead"><span class="nmast">CODE TILES</span><span class="nissue">No. ' + (NEWS.length - newsAt) + '</span></div>' +
+    '<div class="ndate">' + esc(n.d) + '</div>' +
+    '<h2 class="nhl">' + esc(n.t) + '</h2>' +
+    n.art +
+    '<p class="nblurb">' + esc(n.b) + '</p>' +
+    '<div class="nfoot"><button class="npg" id="nprev"' + (newsAt ? '' : ' disabled') + '>\u2039</button>' +
+    '<span class="nof">' + (newsAt + 1) + ' / ' + NEWS.length + '</span>' +
+    '<button class="npg" id="nnext"' + (newsAt < NEWS.length - 1 ? '' : ' disabled') + '>\u203a</button></div></div>';
+}
+function newsScreen(i) {
+  const open = $('newsov'), next = Math.max(0, Math.min(NEWS.length - 1, i | 0));
+  if (open && next === newsAt) return;   // already on that page: no turn, no sound
+  newsDir = next < newsAt ? -1 : 1;
+  newsAt = next;
+  let ov = open;
+  if (!ov) {
+    ov = document.createElement('div'); ov.id = 'newsov';
+    ov.onclick = e => { if (e.target === ov) newsClose(); };
+    field.appendChild(ov);
+  } else { audioOn(); sfxPaper(); }
+  ov.innerHTML = newsPaper() +
+    '<div class="nhint"><kbd>\u2190</kbd> <kbd>\u2192</kbd> to turn the page \u00b7 <kbd>Esc</kbd> to close</div>';
   $('nprev').onclick = () => newsScreen(newsAt - 1);
   $('nnext').onclick = () => newsScreen(newsAt + 1);
-  $('bk').onclick = home;
 }
+function newsClose() { const ov = $('newsov'); if (ov) ov.remove(); }
 const NOSCORES = tab => 'no scores ' + (tab === 'day' ? 'today' : tab === 'week' ? 'this week' : 'yet') + '. be the first!';
 // set by a run that just landed: the next board render lights your row and scrolls to it,
 // then forgets, so switching mode or window gives you the board back plain
@@ -843,6 +872,7 @@ function escHint(on) {
   e.style.display = on && !onHome ? 'flex' : 'none';
 }
 function escBack() {
+  if ($('newsov')) return newsClose();
   if (REPLAY) return rpStop();
   // not mid-round: walking out there leaves the others waiting on a score
   // that never arrives. between rounds and on the result screens it is fine.
@@ -2789,7 +2819,7 @@ addEventListener('keydown', e => {
   if (typing && e.key !== 'Escape') return;
   // a replay is watched, not played: the only key it answers to is the way out
   if (REPLAY) { if (e.key === 'Escape') { e.preventDefault(); rpStop(); } return; }
-  if ((e.key === 'ArrowLeft' || e.key === 'ArrowRight') && document.querySelector('.newsbig')) {
+  if ((e.key === 'ArrowLeft' || e.key === 'ArrowRight') && $('newsov')) {
     e.preventDefault(); newsScreen(newsAt + (e.key === 'ArrowRight' ? 1 : -1)); return;
   }
   // a guest plays with the keyboard too — this guard is only here to keep keystrokes
