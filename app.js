@@ -598,8 +598,9 @@ const NEWS = [
       '<div class="nvs"><span class="np a">YOU</span><span class="nvsx">VS</span><span class="np b">THEM</span></div>' +
       '<div class="ncap">1v1 \u00b7 2v2 \u00b7 identical tiles</div></div>' }
 ];
-const NEWS_HTML = () => '<div id="news"><h4>\ud83d\udce3 NEWS<button class="small" id="newsview">view</button></h4><ul>' +
-  NEWS.map(n => '<li>' + esc(n.t) + '</li>').join('') + '</ul></div>';
+const NEWS_HTML = () => '<div id="news"><h4>\ud83d\udce3 NEWS</h4><ul>' +
+  NEWS.map(n => '<li>' + esc(n.t) + '</li>').join('') + '</ul>' +
+  '<button id="newsview">VIEW</button></div>';
 // one item at a time, in the middle of the screen, arrows to flick and Esc to leave
 let newsAt = 0;
 function newsScreen(i) {
