@@ -544,7 +544,16 @@ function renderLb() {
       + (mine && mine.rnk > 100
         ? '<div class="lbgap">⋯</div><ol class="bb pinned">' + bbRow(mine) + '</ol>'
         : '');
-    if (lbFresh) { lightMyRow(b, lbFresh === 'pb', lbScore); lbFresh = false; }
+    if (lbFresh) {
+      // a run below the cut has no row to light, and saying it was added while the board
+      // shows no sign of it is the confusion this whole thing is meant to end
+      if (!lightMyRow(b, lbFresh === 'pb', lbScore)) {
+        const st = $('logst');
+        if (st && st.querySelector('.ok'))
+          st.innerHTML = '<span class="ok">saved \u2713 \u2014 outside the top 100 shown</span>';
+      }
+      lbFresh = false;
+    }
   }).catch(() => { lbFresh = false; const b = $('lbbody'); if (b) b.innerHTML = '<div class="empty">couldn\'t load the board</div>'; });
 }
 // a hundred rows in a box eight deep: the one that moved has to come to you, lit,
@@ -555,11 +564,13 @@ function lightMyRow(box, pb, sc) {
   // make the top 100 has no row at all: light nothing rather than light the wrong one
   const li = [...box.querySelectorAll('li.me')]
     .find(r => +((r.querySelector('b') || {}).textContent) === sc);
-  if (!li) return;
+  if (!li) return false;
   li.classList.add('fresh'); if (pb) li.classList.add('pb');
-  const ol = li.closest('ol.bb'); if (!ol || ol.scrollHeight <= ol.clientHeight + 2) return;
-  ol.scrollTop += li.getBoundingClientRect().top - ol.getBoundingClientRect().top
-    - (ol.clientHeight - li.offsetHeight) / 2;
+  const ol = li.closest('ol.bb');
+  if (ol && ol.scrollHeight > ol.clientHeight + 2)
+    ol.scrollTop += li.getBoundingClientRect().top - ol.getBoundingClientRect().top
+      - (ol.clientHeight - li.offsetHeight) / 2;
+  return true;
 }
 // the full board: top 100 for one mode and one window, with you pinned under it
 let bsMode = 0, bsTab = '';
