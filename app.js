@@ -198,6 +198,120 @@ function sfxBack() {
     o.start(t); o.stop(t + 0.06);
   } catch (e) {}
 }
+/* ---- preview only, for now: the menus hum, the game does not ----
+   a slow low bed with sparse notes over it, quiet enough to think through. it is not
+   a soundtrack: the moment a run, a replay or a round starts it is gone, and it comes
+   back when you are sitting on a screen again. */
+const MUSIC = { g: null, nodes: [], timer: 0, on: false };
+const MUSIC_SCALE = [329.63, 392.00, 440.00, 493.88, 587.33];
+function musicStart() {
+  if (!PREVIEW || !AC || MUSIC.on) return;
+  try {
+    const t = AC.currentTime;
+    const g = AC.createGain();
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(0.05, t + 2.5);
+    g.connect(AC.destination);
+    MUSIC.g = g; MUSIC.on = true;
+    // the bed: a low root and a fifth, detuned so they drift against each other
+    const bed = AC.createGain(); bed.gain.setValueAtTime(0.6, t); bed.connect(g);
+    [[55, 'sine', 0.55], [82.4, 'triangle', 0.22]].forEach(v => {
+      const o = AC.createOscillator(), og = AC.createGain();
+      o.type = v[1]; o.frequency.value = v[0]; o.detune.value = (Math.random() * 12) - 6;
+      og.gain.value = v[2];
+      o.connect(og); og.connect(bed); o.start(t);
+      MUSIC.nodes.push(o);
+    });
+    // a very slow swell, so the bed breathes instead of sitting there
+    const lfo = AC.createOscillator(), ld = AC.createGain();
+    lfo.type = 'sine'; lfo.frequency.value = 0.06; ld.gain.value = 0.35;
+    lfo.connect(ld); ld.connect(bed.gain); lfo.start(t);
+    MUSIC.nodes.push(lfo);
+    // notes over the top, minor pentatonic, never in a hurry
+    const ping = () => {
+      if (!MUSIC.on || !MUSIC.g) return;
+      const n = AC.currentTime, o = AC.createOscillator(), v = AC.createGain();
+      o.type = 'triangle';
+      o.frequency.value = MUSIC_SCALE[(Math.random() * MUSIC_SCALE.length) | 0] / (Math.random() < 0.35 ? 2 : 1);
+      v.gain.setValueAtTime(0.0001, n);
+      v.gain.exponentialRampToValueAtTime(0.075, n + 0.09);
+      v.gain.exponentialRampToValueAtTime(0.0001, n + 2.6);
+      o.connect(v); v.connect(MUSIC.g); o.start(n); o.stop(n + 2.7);
+      MUSIC.timer = setTimeout(ping, 1900 + Math.random() * 2800);
+    };
+    MUSIC.timer = setTimeout(ping, 1200);
+  } catch (e) { MUSIC.on = false; }
+}
+function musicStop(fade) {
+  if (!MUSIC.on) return;
+  MUSIC.on = false;
+  clearTimeout(MUSIC.timer);
+  const g = MUSIC.g, nodes = MUSIC.nodes, d = fade === undefined ? 1.1 : fade;
+  MUSIC.g = null; MUSIC.nodes = [];
+  try {
+    const t = AC.currentTime;
+    g.gain.cancelScheduledValues(t);
+    g.gain.setValueAtTime(Math.max(g.gain.value, 0.0001), t);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + d);
+  } catch (e) {}
+  setTimeout(() => {
+    nodes.forEach(n => { try { n.stop(); } catch (e) {} });
+    try { g.disconnect(); } catch (e) {}
+  }, (d + 0.3) * 1000);
+}
+// one tick decides it, so no screen has to remember to turn it off
+setInterval(() => {
+  if (!PREVIEW || !AC) return;
+  const quiet = running || REPLAY || TUTOR || document.hidden ||
+    MP.phase === 'countdown' || MP.phase === 'playing';
+  if (quiet) musicStop(0.8); else musicStart();
+}, 500);
+// winning something should sound like winning it: a rising major figure over a swell
+function sfxWin() {
+  if (!AC) return;
+  try {
+    const t = AC.currentTime;
+    [[0, 392.00], [0.11, 523.25], [0.22, 659.25], [0.35, 783.99]].forEach(n => {
+      [['triangle', 0.085, 1.2], ['sine', 0.045, 1.8]].forEach(voice => {
+        const o = AC.createOscillator(), v = AC.createGain(), st = t + n[0];
+        o.type = voice[0]; o.frequency.value = n[1];
+        v.gain.setValueAtTime(0.0001, st);
+        v.gain.exponentialRampToValueAtTime(voice[1], st + 0.025);
+        v.gain.exponentialRampToValueAtTime(0.0001, st + voice[2]);
+        o.connect(v); v.connect(AC.destination); o.start(st); o.stop(st + voice[2] + 0.05);
+      });
+    });
+    const o = AC.createOscillator(), v = AC.createGain();
+    o.type = 'sine';
+    o.frequency.setValueAtTime(98, t); o.frequency.linearRampToValueAtTime(196, t + 0.5);
+    v.gain.setValueAtTime(0.0001, t);
+    v.gain.exponentialRampToValueAtTime(0.1, t + 0.3);
+    v.gain.exponentialRampToValueAtTime(0.0001, t + 1.6);
+    o.connect(v); v.connect(AC.destination); o.start(t); o.stop(t + 1.7);
+  } catch (e) {}
+}
+// and look like it: paper thrown in the air, which the field clears up after itself
+function celebrate() {
+  if (!PREVIEW) return;
+  const old = $('cele'); if (old) old.remove();
+  const box = document.createElement('div');
+  box.id = 'cele';
+  const cols = ['#ffcc4d', '#5cc8ff', '#c084fc', '#4ade80', '#ff5c6c', '#ffa657'];
+  let h = '';
+  for (let i = 0; i < 70; i++) {
+    h += '<i style="left:' + (Math.random() * 100).toFixed(1) + '%;' +
+      'background:' + cols[(Math.random() * cols.length) | 0] + ';' +
+      '--dx:' + ((Math.random() * 160) - 80).toFixed(0) + 'px;' +
+      '--rot:' + ((Math.random() * 900) - 450).toFixed(0) + 'deg;' +
+      '--dur:' + (2.1 + Math.random() * 1.9).toFixed(2) + 's;' +
+      '--dl:' + (Math.random() * 0.7).toFixed(2) + 's;' +
+      'width:' + (5 + Math.random() * 6).toFixed(0) + 'px;' +
+      'height:' + (8 + Math.random() * 8).toFixed(0) + 'px"></i>';
+  }
+  box.innerHTML = h;
+  field.appendChild(box);
+  setTimeout(() => { if (box.isConnected) box.remove(); }, 4600);
+}
 // every other press: short, dry, pitched down so it reads as a button and not a note
 function sfxPress() {
   if (!AC) return;
@@ -2689,6 +2803,10 @@ const MP = {
         '<div class="revealctl' + (p.done ? ' late' : '') + '" style="--vd:' + vd + 's">' + ctl +
         '</div></div><div class="colside">' + this.CHAT_HTML() + '</div></div>', true);
       $('rdy').onclick = () => this.setReady(!this.ready);
+      // the result lands on a delay, so the reward lands with it rather than before it
+      if (p.done && champ === mine && PREVIEW) {
+        setTimeout(() => { audioOn(); sfxWin(); celebrate(); }, (+vd + 0.5) * 1000);
+      }
       if (!p.done) this.startAutoReady();
       if (p.done) {
         const ag = $('again');
