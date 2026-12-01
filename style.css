@@ -449,8 +449,9 @@ ol.bb li .tv:hover { border-color:var(--acc); background:rgba(92,200,255,.3); }
 #rpbar .rps { color:var(--dim); }
 #rpbar #rpmute { margin-left:auto; }
 /* what changed lately */
-#news { position:absolute; left:0; top:152px; width:228px; border:1px solid var(--line); border-radius:12px;
-  padding:8px 11px; background:#0d131a; }
+#news { position:absolute; left:0; top:190px; width:228px; min-height:168px; border:1px solid var(--line);
+  border-radius:12px; padding:8px 11px; background:#0d131a; display:flex; flex-direction:column; }
+#news ul { flex:1; }
 #news h4 { margin:0 0 5px; font-size:10px; letter-spacing:1px; color:var(--pur); }
 #news ul { list-style:none; margin:0; padding:0; display:flex; flex-direction:column; gap:4px; }
 #news li { font-size:10px; color:var(--dim); line-height:1.45; letter-spacing:.2px; }
@@ -458,9 +459,11 @@ ol.bb li .tv:hover { border-color:var(--acc); background:rgba(92,200,255,.3); }
 #news li:first-child { color:var(--fg); }
 #news h4, #news li { text-align:left; }
 #news h4 { display:flex; align-items:center; gap:8px; }
-#news h4 #newsview { margin-left:auto; font-weight:800; letter-spacing:.3px; padding:3px 9px; font-size:10px;
-  color:#fff; background:linear-gradient(180deg,#ff5c6c,#d62f40); border:0; box-shadow:0 2px 10px rgba(255,92,108,.45); }
-#news h4 #newsview:hover { filter:brightness(1.12); }
+/* the way in, under what it is about, big enough to be the obvious thing to press */
+#news #newsview { width:100%; margin-top:9px; padding:8px 10px; font-size:12px; font-weight:800; letter-spacing:1.5px;
+  color:#fff; background:linear-gradient(180deg,#ff5c6c,#d62f40); border:0; border-radius:9px;
+  box-shadow:0 3px 12px rgba(255,92,108,.45); }
+#news #newsview:hover { filter:brightness(1.12); box-shadow:0 4px 16px rgba(255,92,108,.6); }
 /* the bug link is a way to be heard, so it looks like one */
 .bugl { display:inline-block; color:var(--fg); text-decoration:none; font-size:12px; font-weight:800;
   padding:6px 13px; border:1px solid #2b3744; border-radius:9px; background:#111923; }
