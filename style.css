@@ -829,10 +829,10 @@ button.locked::after { content:' \1f512'; font-size:10px; }
 
 /* ---- the play button: a still green outline with two lights running round it ---- */
 @property --ctang { syntax:'<angle>'; initial-value:0deg; inherits:false; }
-#go.primary { position:relative; background:linear-gradient(180deg,#2a3a31,#1a2721); color:#c8f7d6;
+#go.primary, #dfind.primary { position:relative; background:linear-gradient(180deg,#2a3a31,#1a2721); color:#c8f7d6;
   border:1px solid rgba(74,222,128,.5); box-shadow:0 6px 22px rgba(74,222,128,.18); overflow:visible; }
-#go.primary:hover { color:#e6fff0; box-shadow:0 6px 26px rgba(74,222,128,.3); }
-#go.primary::before { content:''; position:absolute; inset:-1px; border-radius:inherit; padding:1.5px; pointer-events:none;
+#go.primary:hover, #dfind.primary:hover { color:#e6fff0; box-shadow:0 6px 26px rgba(74,222,128,.3); }
+#go.primary::before, #dfind.primary::before { content:''; position:absolute; inset:-1px; border-radius:inherit; padding:1.5px; pointer-events:none;
   background:repeating-conic-gradient(from var(--ctang),
     rgba(74,222,128,0) 0deg, rgba(74,222,128,.55) 40deg, rgba(134,255,180,.95) 50deg, #eafff2 54deg,
     rgba(74,222,128,0) 56deg, rgba(74,222,128,0) 180deg);
@@ -864,7 +864,17 @@ button.locked::after { content:' \1f512'; font-size:10px; }
 @keyframes cttitle { to { background-position:-220% 0; } }
 
 @media (prefers-reduced-motion: reduce) {
-  #go.primary::before { animation:none; }
+  #go.primary::before, #dfind.primary::before { animation:none; }
   #topbar .inv { animation:none; background-position:0 0; }
   #msg h1.hero { animation:none; background-position:0 0; }
 }
+
+/* picking your time in a 1v1 is the same decision as on the home screen, so it looks it */
+.dmbtn { padding:9px 17px; font-size:14px; font-weight:800; letter-spacing:.5px; color:#b6c2d1;
+  border:1px solid rgba(255,204,77,.4); background:linear-gradient(180deg,rgba(255,204,77,.1),rgba(255,204,77,.03));
+  box-shadow:0 3px 14px rgba(255,204,77,.12); transition:transform .12s, box-shadow .15s, border-color .15s; }
+.dmbtn:hover:not(:disabled) { border-color:var(--gold); color:#fff3d0; transform:translateY(-1px);
+  box-shadow:0 5px 18px rgba(255,204,77,.28); }
+.fmtbtn.dmbtn.on { color:#06111a; background:var(--gold); border-color:var(--gold);
+  box-shadow:0 5px 20px rgba(255,204,77,.5); }
+.dmbtn:disabled { box-shadow:none; }
