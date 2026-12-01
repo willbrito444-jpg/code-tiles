@@ -946,3 +946,6 @@ button.locked::after { content:' \1f512'; font-size:10px; }
 @media (prefers-reduced-motion: reduce) {
   .reveal.pvw .rmerge, .reveal.pvw .rteam { animation-duration:1ms; }
 }
+
+/* 300px was right for a 250px column; full width it only needs to be half as tall */
+.colside .chat { height:178px; }
