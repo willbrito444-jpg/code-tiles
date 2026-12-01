@@ -757,3 +757,75 @@ button.locked::after { content:' \1f512'; font-size:10px; }
 .toast b { color:var(--fg); font-weight:800; }
 .toast span { color:var(--dim); font-size:11px; }
 .toast [data-go], .toast [data-no] { margin-left:6px; }
+
+/* ---- friends screen ---- */
+.friends.wide { width:560px; }
+.friends .addbox { border:1px solid rgba(92,200,255,.5); border-radius:12px; padding:11px 12px; margin-bottom:10px;
+  background:linear-gradient(180deg,rgba(92,200,255,.16),rgba(92,200,255,.03));
+  box-shadow:0 0 0 1px rgba(92,200,255,.08), 0 8px 24px rgba(92,200,255,.14); }
+.friends .addbox h3 { margin:0 0 8px; font-size:13px; font-weight:800; letter-spacing:1.6px; color:var(--acc); }
+.friends .addbox .addrow { margin-top:0; gap:8px; }
+.friends .addbox input { font-size:14px; padding:10px 11px; font-weight:800; letter-spacing:1px; }
+.friends .addbox #fgo { padding:10px 20px; font-size:12px; font-weight:800; letter-spacing:1.6px;
+  color:#04121c; background:linear-gradient(180deg,var(--acc),#2f9fe0); border:0; border-radius:9px;
+  box-shadow:0 3px 14px rgba(92,200,255,.4); }
+.friends .addbox #fgo:hover { filter:brightness(1.12); }
+.fsug { display:flex; flex-direction:column; gap:3px; margin-top:7px; }
+.fsug .fsg { display:flex; justify-content:space-between; align-items:center; gap:8px; width:100%;
+  text-align:left; font-size:13px; font-weight:800; padding:7px 10px; border-radius:8px;
+  background:rgba(255,255,255,.05); border:1px solid var(--line); color:var(--fg); }
+.fsug .fsg:hover { border-color:var(--acc); color:var(--acc); }
+.fsug .fsg span { font-size:10px; color:var(--dim); font-weight:600; letter-spacing:.5px; }
+.fsug .empty { color:var(--dim); font-size:11px; padding:3px 1px; }
+.reqcols { display:grid; grid-template-columns:1fr 172px; gap:10px; margin-bottom:10px; align-items:start; }
+.reqcols .rcol { border:1px solid var(--line); border-radius:11px; padding:7px 10px; background:rgba(255,255,255,.02); min-width:0; }
+.reqcols .rcol h4 { margin:0 0 5px; }
+.reqcols .rcol h4 .cnt { color:var(--gold); }
+.reqcols .rcol .reqs { border-bottom:0; margin-bottom:0; padding-bottom:0; }
+.friends .f.sent { padding:4px 0; }
+.friends .f.sent .n { font-size:12px; }
+.friends .f .x { color:var(--bad); border-color:rgba(255,92,108,.35); }
+.friends h4.fh { margin-top:2px; }
+@media (max-width:640px) { .friends.wide { width:100%; } .reqcols { grid-template-columns:1fr; } }
+
+/* ---- the play button: a still green outline with two lights running round it ---- */
+@property --ctang { syntax:'<angle>'; initial-value:0deg; inherits:false; }
+#go.primary { position:relative; background:linear-gradient(180deg,#2a3a31,#1a2721); color:#c8f7d6;
+  border:1px solid rgba(74,222,128,.5); box-shadow:0 6px 22px rgba(74,222,128,.18); overflow:visible; }
+#go.primary:hover { color:#e6fff0; box-shadow:0 6px 26px rgba(74,222,128,.3); }
+#go.primary::before { content:''; position:absolute; inset:-1px; border-radius:inherit; padding:1.5px; pointer-events:none;
+  background:repeating-conic-gradient(from var(--ctang),
+    rgba(74,222,128,0) 0deg, rgba(74,222,128,.55) 40deg, rgba(134,255,180,.95) 50deg, #eafff2 54deg,
+    rgba(74,222,128,0) 56deg, rgba(74,222,128,0) 180deg);
+  -webkit-mask:linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  mask:linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite:xor; mask-composite:exclude;
+  animation:ctcomet 2.8s linear infinite; }
+@keyframes ctcomet { to { --ctang:360deg; } }
+
+/* ---- one tier down: still asking to be clicked, not shouting ---- */
+#mp, #duel, #duel2 { border-color:rgba(192,132,252,.45);
+  background:linear-gradient(180deg,rgba(192,132,252,.12),rgba(192,132,252,.04));
+  box-shadow:0 3px 14px rgba(192,132,252,.16); }
+#mp:hover, #duel:hover, #duel2:hover { border-color:var(--pur); color:#f0e2ff; box-shadow:0 4px 18px rgba(192,132,252,.3); }
+#mp.locked, #duel.locked, #duel2.locked { border-color:var(--line); background:rgba(255,255,255,.04); box-shadow:none; }
+
+/* ---- invite a friend: the loudest thing in the bar, and it moves ---- */
+#topbar .inv { background:linear-gradient(90deg,#ff5c6c,#ffcc4d,#4ade80,#5cc8ff,#c084fc,#ff5c6c);
+  background-size:300% 100%; animation:ctrainbow 5s linear infinite;
+  color:#0a0d12; font-weight:800; font-size:12px; letter-spacing:.6px; padding:7px 15px; border:0;
+  text-shadow:0 1px 0 rgba(255,255,255,.35); box-shadow:0 3px 16px rgba(192,132,252,.45); }
+#topbar .inv:hover { filter:brightness(1.1) saturate(1.15); box-shadow:0 4px 22px rgba(192,132,252,.7); }
+@keyframes ctrainbow { to { background-position:-300% 0; } }
+
+/* ---- the title: alive, but it does not shout at you ---- */
+#msg h1.hero { background:linear-gradient(100deg,var(--acc),var(--pur),var(--gold),var(--acc));
+  background-size:220% 100%; -webkit-background-clip:text; background-clip:text; color:transparent;
+  animation:cttitle 11s linear infinite; filter:drop-shadow(0 2px 22px rgba(92,200,255,.22)); }
+@keyframes cttitle { to { background-position:-220% 0; } }
+
+@media (prefers-reduced-motion: reduce) {
+  #go.primary::before { animation:none; }
+  #topbar .inv { animation:none; background-position:0 0; }
+  #msg h1.hero { animation:none; background-position:0 0; }
+}
