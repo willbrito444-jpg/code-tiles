@@ -188,18 +188,19 @@ function sfxBack() {
    back when you are sitting on a screen again. */
 const MUSIC = { g: null, nodes: [], timer: 0, on: false };
 const MUSIC_SCALE = [329.63, 392.00, 440.00, 493.88, 587.33];
+let MUSICON = ls.get('codeTilesMusic', '1') !== '0';
 function musicStart() {
-  if (!PREVIEW || !AC || MUSIC.on) return;
+  if (!MUSICON || !AC || MUSIC.on) return;
   try {
     const t = AC.currentTime;
     const g = AC.createGain();
     g.gain.setValueAtTime(0.0001, t);
-    g.gain.exponentialRampToValueAtTime(0.05, t + 2.5);
+    g.gain.exponentialRampToValueAtTime(0.42, t + 2.5);
     g.connect(AC.destination);
     MUSIC.g = g; MUSIC.on = true;
     // the bed: a low root and a fifth, detuned so they drift against each other
     const bed = AC.createGain(); bed.gain.setValueAtTime(0.6, t); bed.connect(g);
-    [[55, 'sine', 0.55], [82.4, 'triangle', 0.22]].forEach(v => {
+    [[110, 'sine', 0.4], [164.81, 'triangle', 0.16]].forEach(v => {
       const o = AC.createOscillator(), og = AC.createGain();
       o.type = v[1]; o.frequency.value = v[0]; o.detune.value = (Math.random() * 12) - 6;
       og.gain.value = v[2];
@@ -226,6 +227,17 @@ function musicStart() {
     MUSIC.timer = setTimeout(ping, 1200);
   } catch (e) { MUSIC.on = false; }
 }
+const MUSIC_HTML = () => '<div class="bnpicks">' + [['1', '\ud83c\udfb5', 'On'], ['0', '\ud83d\udd07', 'Off']].map(o =>
+  '<button class="thmpick muspick' + (MUSICON === (o[0] === '1') ? ' on' : '') + '" data-m="' + o[0] + '">' +
+  '<span class="sndi">' + o[1] + '</span><span class="thmn">' + o[2] + '</span></button>').join('') + '</div>';
+function bindMusic() {
+  document.querySelectorAll('.muspick').forEach(b => b.onclick = () => {
+    MUSICON = b.dataset.m === '1';
+    ls.set('codeTilesMusic', b.dataset.m);
+    document.querySelectorAll('.muspick').forEach(x => x.classList.toggle('on', x === b));
+    if (MUSICON) audioOn(); else musicStop(0.35);
+  });
+}
 function musicStop(fade) {
   if (!MUSIC.on) return;
   MUSIC.on = false;
@@ -245,8 +257,8 @@ function musicStop(fade) {
 }
 // one tick decides it, so no screen has to remember to turn it off
 setInterval(() => {
-  if (!PREVIEW || !AC) return;
-  const quiet = running || REPLAY || TUTOR || document.hidden ||
+  if (!AC) return;
+  const quiet = !MUSICON || running || REPLAY || TUTOR || document.hidden ||
     MP.phase === 'countdown' || MP.phase === 'playing';
   if (quiet) musicStop(0.8); else musicStart();
 }, 500);
@@ -318,7 +330,6 @@ function sfxWin() {
 }
 // and look like it: paper thrown in the air, which the field clears up after itself
 function celebrate() {
-  if (!PREVIEW) return;
   const old = $('cele'); if (old) old.remove();
   const box = document.createElement('div');
   box.id = 'cele';
@@ -1860,6 +1871,8 @@ function settingsScreen() {
       '<div class="empty">the lanes, and the keys under them, in the colours you pick</div></div>' +
       '<div class="friends"><h4>HIT SOUND</h4>' + SOUND_HTML() +
       '<div class="empty">each set has its own sound per lane \u2014 pick one to hear it</div></div>' +
+      '<div class="friends"><h4>MENU MUSIC</h4>' + MUSIC_HTML() +
+      '<div class="empty">plays on the menus only, and stops the moment a run starts</div></div>' +
       '<div class="friends"><h4>KEYS</h4>' + KEYS_HTML() +
       '<div class="empty">click a key, then press the one you want</div></div>' +
       // where people look for it, rather than a grey link under the leaderboard
@@ -1872,7 +1885,7 @@ function settingsScreen() {
       '</div>' +
     '</div></div>' +
     '<button class="ghost" id="bk">Back</button>', true);
-  bindTheme(); bindPal(); bindSound(); bindKeys();
+  bindTheme(); bindPal(); bindSound(); bindMusic(); bindKeys();
   const so = $('sout'); if (so) so.onclick = () => signOut();
   const si = $('sin'); if (si) si.onclick = () => loginScreen('', 'up');
   $('bk').onclick = home;
@@ -2776,7 +2789,7 @@ const MP = {
       const members = t => names.filter(n => n.team === t);
       const head = t => team ? 'TEAM ' + t : ((members(t)[0] || {}).name || ('TEAM ' + t));
       // one line per player, then the pause while they fold into the average
-      const STEP = team ? .40 : 0, AFTER = (team ? .85 : .70) + (PREVIEW ? .8 : 0);
+      const STEP = team ? .40 : 0, AFTER = (team ? .85 : .70) + .8;
       const at = {};
       let t = .15;
       [mine, mine === 'A' ? 'B' : 'A'].forEach(side => {
@@ -2821,7 +2834,7 @@ const MP = {
       // your team on the left, so the reveal reads left to right in the order it plays
       show('<h2 class="rhead">Round ' + (this.round + 1) + (p.done ? ' \u00b7 final' : '') + '</h2>' +
         '<div class="cols"><div class="colmain">' +
-        '<div class="reveal' + (PREVIEW ? ' pvw' : '') + '">' + panel(mine) + '<div class="rvs">VS</div>' + panel(mine === 'A' ? 'B' : 'A') + '</div>' +
+        '<div class="reveal pvw">' + panel(mine) + '<div class="rvs">VS</div>' + panel(mine === 'A' ? 'B' : 'A') + '</div>' +
         '<div class="verdict' + (tie ? ' tie' : won ? ' good' : ' bad') + '" style="--vd:' + vd + 's">' +
           (tie ? 'Round tied' : esc(head(p.winner)) + ' takes it') + '</div>' +
         (p.done ? '<div class="matchend ' + (champ === 'tie' ? 'tie' : champ === mine ? 'good' : 'bad') + '" style="--vd:' + vd + 's">' +
@@ -2830,12 +2843,10 @@ const MP = {
         '</div></div><div class="colside">' + this.CHAT_HTML() + '</div></div>', true);
       $('rdy').onclick = () => this.setReady(!this.ready);
       // each score lands with a thump, timed to the frame the number stops moving
-      if (PREVIEW) {
-        audioOn();
-        [at[mine].sum, at[mine === 'A' ? 'B' : 'A'].sum].forEach(d => setTimeout(sfxCrash, d * 1000 + 330));
-      }
+      audioOn();
+      [at[mine].sum, at[mine === 'A' ? 'B' : 'A'].sum].forEach(d => setTimeout(sfxCrash, d * 1000 + 330));
       // the result lands on a delay, so the reward lands with it rather than before it
-      if (p.done && champ === mine && PREVIEW) {
+      if (p.done && champ === mine) {
         setTimeout(() => { audioOn(); sfxWin(); celebrate(); }, (+vd + 0.5) * 1000);
       }
       if (!p.done) this.startAutoReady();
