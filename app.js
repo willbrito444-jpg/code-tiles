@@ -5,7 +5,18 @@ const EMAIL_DOMAIN = 'codetiles.local';
 
 const $ = id => document.getElementById(id);
 const cv = $('c'), ctx = cv.getContext('2d'), field = $('field'), msg = $('msg');
-const LANES = 3, COL = ['#5cc8ff', '#c084fc', '#ffa657'];
+const LANES = 3;
+// the lane colours are a set you pick, the same way the glyphs are
+const PALETTES = [
+  { id: 'classic', name: 'Classic', c: ['#5cc8ff', '#c084fc', '#ffa657'] },
+  { id: 'neon', name: 'Neon', c: ['#2ff3d0', '#ff5fa2', '#ffe74c'] },
+  { id: 'candy', name: 'Candy', c: ['#9bf6ff', '#ffadad', '#fdffb6'] },
+  { id: 'forest', name: 'Forest', c: ['#7bdc8a', '#bde86b', '#4fc3a1'] },
+  { id: 'sunset', name: 'Sunset', c: ['#ffd166', '#ff8c42', '#ef6f6c'] },
+  { id: 'ice', name: 'Ice', c: ['#a8d8ff', '#cfd9e8', '#8fb8ff'] },
+  { id: 'mono', name: 'Mono', c: ['#c6d2de', '#9aa8b8', '#78869a'] }
+];
+let COL = PALETTES[0].c.slice(), PALETTE = 'classic';
 // a miss costs miss-rate x penalty, and the miss rate per second barely moves between
 // modes, so the penalty alone sets the share of a round lost. 1.5s put 30s at 21.7%
 // frozen against 13.5% for 20s; capping it at 1s brings the three into line.
@@ -83,7 +94,7 @@ function saveLook() {
   try {
     fetch(SUPABASE.url + '/rest/v1/profiles?id=eq.' + me.id, {
       method: 'PATCH', headers: { ...jhead(), Prefer: 'return=minimal' },
-      body: JSON.stringify({ theme: THEME, sound: SOUND })
+      body: JSON.stringify({ theme: THEME, sound: SOUND, palette: PALETTE })
     }).catch(() => {});
   } catch (e) {}
 }
@@ -187,6 +198,25 @@ const SOUNDS = [
   { id: 'laser', name: 'Laser', i: '\uD83D\uDEF8', hit: l => { const f = [1400, 1750, 2100][l]; swoop(f, f * .25, .14, 'sawtooth', .13); } }
 ];
 let SOUND = 'classic';
+function applyPalette(id) {
+  const p = PALETTES.find(x => x.id === id) || PALETTES[0];
+  PALETTE = p.id; COL = p.c.slice();
+  // the pad reads them from here, so the keys match the tiles without a redraw
+  const r = document.documentElement.style;
+  COL.forEach((c, i) => r.setProperty('--l' + (i + 1), c));
+  if (lookTmp) return draw();
+  ls.set('codeTilesPal', PALETTE); saveLook(); draw();
+}
+const PAL_HTML = () => '<div id="pal" class="bnpicks">' + PALETTES.map(p =>
+  '<button class="bnpick palpick' + (PALETTE === p.id ? ' on' : '') + '" data-pal="' + p.id + '">' +
+  '<span class="swat">' + p.c.map(c => '<i style="background:' + c + '"></i>').join('') + '</span>' +
+  p.name + '</button>').join('') + '</div>';
+function bindPal() {
+  document.querySelectorAll('[data-pal]').forEach(b => b.onclick = () => {
+    applyPalette(b.dataset.pal);
+    document.querySelectorAll('[data-pal]').forEach(x => x.classList.toggle('on', x === b));
+  });
+}
 function applySound(id) { SOUND = (SOUNDS.find(x => x.id === id) || SOUNDS[0]).id; if (lookTmp) return; ls.set('codeTilesSound', SOUND); saveLook(); }
 const soundName = id => (SOUNDS.find(t => t.id === id) || {}).name || 'Classic';
 function sfxHit(l) { if (rpMute) return; (SOUNDS.find(x => x.id === SOUND) || SOUNDS[0]).hit(l); }
@@ -235,7 +265,7 @@ function startRun(opts) {
   // a run with no seed cannot be played back, so solo runs get one of their own
   const seed = opts.seed !== undefined ? opts.seed : (Math.random() * 4294967296) >>> 0;
   rng = mulberry32(seed);
-  rec = { v: 1, s: seed, d: DURATION, t: THEME, k: SOUND, p: [] };
+  rec = { v: 1, s: seed, d: DURATION, t: THEME, k: SOUND, c: PALETTE, p: [] };
   recT0 = 0;
   onRoundEnd = opts.onEnd || null;
   waitForFirstKey = !opts.autoStart;
@@ -552,8 +582,23 @@ const NEWS = [
   'GLOBAL CHAT ADDED',
   'NEW REPLAY FEATURE ADDED'
 ];
-const NEWS_HTML = () => '<div id="news"><h4>\ud83d\udce3 NEWS</h4><ul>' +
+const NEWS_HTML = () => '<div id="news"><h4>\ud83d\udce3 NEWS<button class="small" id="newsview">view</button></h4><ul>' +
   NEWS.map(n => '<li>' + esc(n) + '</li>').join('') + '</ul></div>';
+// one item at a time, in the middle of the screen, arrows to flick and Esc to leave
+let newsAt = 0;
+function newsScreen(i) {
+  newsAt = Math.max(0, Math.min(NEWS.length - 1, i | 0));
+  show('<h1>News</h1>' +
+    '<div class="newsbig"><div class="nnum">' + (newsAt + 1) + ' of ' + NEWS.length + '</div>' +
+    '<div class="ntext">' + esc(NEWS[newsAt]) + '</div></div>' +
+    '<div class="row"><button class="ghost" id="nprev"' + (newsAt ? '' : ' disabled') + '>\u2039 back</button>' +
+    '<button class="ghost" id="nnext"' + (newsAt < NEWS.length - 1 ? '' : ' disabled') + '>next \u203a</button></div>' +
+    '<div class="row"><button class="ghost dim" id="bk">Close</button></div>' +
+    '<p><kbd>\u2190</kbd> <kbd>\u2192</kbd> to flick through \u00b7 <kbd>Esc</kbd> to close</p>', true);
+  $('nprev').onclick = () => newsScreen(newsAt - 1);
+  $('nnext').onclick = () => newsScreen(newsAt + 1);
+  $('bk').onclick = home;
+}
 const NOSCORES = tab => 'no scores ' + (tab === 'day' ? 'today' : tab === 'week' ? 'this week' : 'yet') + '. be the first!';
 // set by a run that just landed: the next board render lights your row and scrolls to it,
 // then forgets, so switching mode or window gives you the board back plain
@@ -609,10 +654,11 @@ function startReplay(row) {
   running = false;                 // stop any loop still in the air before taking over
   REPLAY = true; rpMute = false; rpRow = row;
   // their tiles and their sound, worn for as long as the replay lasts
-  rpLook = { t: THEME, k: SOUND };
+  rpLook = { t: THEME, k: SOUND, c: PALETTE };
   lookTmp = true;
   if (rp.t) applyTheme(rp.t);
   if (rp.k) applySound(rp.k);
+  if (rp.c) applyPalette(rp.c);
   audioOn();
   rpPrevDur = DURATION; DURATION = rp.d || 20;
   rng = mulberry32((rp.s || 0) >>> 0);
@@ -668,7 +714,7 @@ function rpEnd() {
 function rpStop() {
   if (rpRaf) cancelAnimationFrame(rpRaf);
   rpRaf = 0; REPLAY = false; rpFeed = false; running = false; rpMute = false;
-  if (rpLook) { applyTheme(rpLook.t); applySound(rpLook.k); rpLook = null; }
+  if (rpLook) { applyTheme(rpLook.t); applySound(rpLook.k); applyPalette(rpLook.c); rpLook = null; }
   lookTmp = false;
   DURATION = rpPrevDur; timeLeft = DURATION;
   const bar = $('rpbar'); if (bar) bar.remove();
@@ -1459,6 +1505,7 @@ function home() {
   $('mecard').onclick = () => guest ? wantAccount('Your card, badges and banner come with an account.') : profileScreen();
   const out = $('out'); if (out) out.onclick = e => { e.preventDefault(); signOut(); };
   const bg = $('bug'); if (bg) bg.onclick = e => { e.preventDefault(); bugScreen(); };
+  const nv = $('newsview'); if (nv) nv.onclick = () => newsScreen(0);
   ['gsign', 'gsign2', 'gchatcta'].forEach(id => {
     const b = $(id); if (b) b.onclick = e => { e.preventDefault(); e.stopPropagation(); loginScreen('', 'up'); };
   });
@@ -1486,6 +1533,8 @@ function settingsScreen() {
     '<div class="cols" style="max-width:620px"><div class="colmain" style="min-width:300px">' +
       '<div class="friends"><h4>TILE ICONS</h4>' + THEME_HTML() +
       '<div class="empty">changes the glyph on the tiles only — lanes keep their colours</div></div>' +
+      '<div class="friends"><h4>TILE COLOURS</h4>' + PAL_HTML() +
+      '<div class="empty">the lanes, and the keys under them, in the colours you pick</div></div>' +
       '<div class="friends"><h4>HIT SOUND</h4>' + SOUND_HTML() +
       '<div class="empty">each set has its own sound per lane \u2014 pick one to hear it</div></div>' +
       '<div class="friends"><h4>KEYS</h4>' + KEYS_HTML() +
@@ -1500,7 +1549,7 @@ function settingsScreen() {
       '</div>' +
     '</div></div>' +
     '<button class="ghost" id="bk">Back</button>', true);
-  bindTheme(); bindSound(); bindKeys();
+  bindTheme(); bindPal(); bindSound(); bindKeys();
   const so = $('sout'); if (so) so.onclick = () => signOut();
   const si = $('sin'); if (si) si.onclick = () => loginScreen('', 'up');
   $('bk').onclick = home;
@@ -2674,6 +2723,9 @@ addEventListener('keydown', e => {
   if (typing && e.key !== 'Escape') return;
   // a replay is watched, not played: the only key it answers to is the way out
   if (REPLAY) { if (e.key === 'Escape') { e.preventDefault(); rpStop(); } return; }
+  if ((e.key === 'ArrowLeft' || e.key === 'ArrowRight') && document.querySelector('.newsbig')) {
+    e.preventDefault(); newsScreen(newsAt + (e.key === 'ArrowRight' ? 1 : -1)); return;
+  }
   // a guest plays with the keyboard too — this guard is only here to keep keystrokes
   // off the board while the sign-in form is up
   if (!me && !guest) return;
@@ -2716,6 +2768,7 @@ document.querySelectorAll('#pad button').forEach(b => b.addEventListener('pointe
 rebuildKeys();
 applyTheme(ls.get('codeTilesTheme', 'calc'));
 applySound(ls.get('codeTilesSound', 'classic'));
+applyPalette(ls.get('codeTilesPal', 'classic'));
 /* ---------- practice: the real duel, played against bots ----------
    add ?preview to the url. this is not a mock of the duel screens: it is the duel,
    with the supabase channel swapped for one that talks to itself. every screen, the
