@@ -250,6 +250,31 @@ setInterval(() => {
     MP.phase === 'countdown' || MP.phase === 'playing';
   if (quiet) musicStop(0.8); else musicStart();
 }, 500);
+// something heavy landing on loose rock: a sine falling through the floor with a
+// short grinding tail over it, cut off rather than allowed to ring
+function sfxCrash() {
+  if (!AC) return;
+  try {
+    const t = AC.currentTime;
+    const o = AC.createOscillator(), g = AC.createGain();
+    o.type = 'sine';
+    o.frequency.setValueAtTime(125, t); o.frequency.exponentialRampToValueAtTime(31, t + 0.3);
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(0.3, t + 0.012);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + 0.75);
+    o.connect(g); g.connect(AC.destination); o.start(t); o.stop(t + 0.8);
+    const len = 0.42, buf = AC.createBuffer(1, (AC.sampleRate * len) | 0, AC.sampleRate), d = buf.getChannelData(0);
+    for (let i = 0; i < d.length; i++) {
+      const x = i / d.length;
+      d[i] = (Math.random() * 2 - 1) * Math.pow(1 - x, 1.7);
+    }
+    const src = AC.createBufferSource(); src.buffer = buf;
+    const f = AC.createBiquadFilter(); f.type = 'lowpass'; f.Q.value = 6;
+    f.frequency.setValueAtTime(950, t); f.frequency.exponentialRampToValueAtTime(150, t + 0.35);
+    const ng = AC.createGain(); ng.gain.value = 0.3;
+    src.connect(f); f.connect(ng); ng.connect(AC.destination); src.start(t);
+  } catch (e) {}
+}
 // winning something should sound like winning it: a rising major figure over a swell
 function sfxWin() {
   if (!AC) return;
@@ -2751,7 +2776,7 @@ const MP = {
       const members = t => names.filter(n => n.team === t);
       const head = t => team ? 'TEAM ' + t : ((members(t)[0] || {}).name || ('TEAM ' + t));
       // one line per player, then the pause while they fold into the average
-      const STEP = team ? .40 : 0, AFTER = team ? .85 : .70;
+      const STEP = team ? .40 : 0, AFTER = (team ? .85 : .70) + (PREVIEW ? .8 : 0);
       const at = {};
       let t = .15;
       [mine, mine === 'A' ? 'B' : 'A'].forEach(side => {
@@ -2796,7 +2821,7 @@ const MP = {
       // your team on the left, so the reveal reads left to right in the order it plays
       show('<h2 class="rhead">Round ' + (this.round + 1) + (p.done ? ' \u00b7 final' : '') + '</h2>' +
         '<div class="cols"><div class="colmain">' +
-        '<div class="reveal">' + panel(mine) + '<div class="rvs">VS</div>' + panel(mine === 'A' ? 'B' : 'A') + '</div>' +
+        '<div class="reveal' + (PREVIEW ? ' pvw' : '') + '">' + panel(mine) + '<div class="rvs">VS</div>' + panel(mine === 'A' ? 'B' : 'A') + '</div>' +
         '<div class="verdict' + (tie ? ' tie' : won ? ' good' : ' bad') + '" style="--vd:' + vd + 's">' +
           (tie ? 'Round tied' : esc(head(p.winner)) + ' takes it') + '</div>' +
         (p.done ? '<div class="matchend ' + (champ === 'tie' ? 'tie' : champ === mine ? 'good' : 'bad') + '" style="--vd:' + vd + 's">' +
@@ -2804,6 +2829,11 @@ const MP = {
         '<div class="revealctl' + (p.done ? ' late' : '') + '" style="--vd:' + vd + 's">' + ctl +
         '</div></div><div class="colside">' + this.CHAT_HTML() + '</div></div>', true);
       $('rdy').onclick = () => this.setReady(!this.ready);
+      // each score lands with a thump, timed to the frame the number stops moving
+      if (PREVIEW) {
+        audioOn();
+        [at[mine].sum, at[mine === 'A' ? 'B' : 'A'].sum].forEach(d => setTimeout(sfxCrash, d * 1000 + 330));
+      }
       // the result lands on a delay, so the reward lands with it rather than before it
       if (p.done && champ === mine && PREVIEW) {
         setTimeout(() => { audioOn(); sfxWin(); celebrate(); }, (+vd + 0.5) * 1000);
