@@ -255,8 +255,16 @@ function sfxWin() {
   if (!AC) return;
   try {
     const t = AC.currentTime;
-    [[0, 392.00], [0.11, 523.25], [0.22, 659.25], [0.35, 783.99]].forEach(n => {
-      [['triangle', 0.085, 1.2], ['sine', 0.045, 1.8]].forEach(voice => {
+    // a low hit first, so the figure lands on something rather than floating in
+    const boom = AC.createOscillator(), bg = AC.createGain();
+    boom.type = 'sine';
+    boom.frequency.setValueAtTime(130.81, t); boom.frequency.exponentialRampToValueAtTime(65.41, t + 0.5);
+    bg.gain.setValueAtTime(0.0001, t);
+    bg.gain.exponentialRampToValueAtTime(0.22, t + 0.015);
+    bg.gain.exponentialRampToValueAtTime(0.0001, t + 1.1);
+    boom.connect(bg); bg.connect(AC.destination); boom.start(t); boom.stop(t + 1.2);
+    [[0, 392.00], [0.1, 523.25], [0.2, 659.25], [0.3, 783.99], [0.42, 1046.50]].forEach(n => {
+      [['triangle', 0.1, 1.6], ['sine', 0.055, 2.3]].forEach(voice => {
         const o = AC.createOscillator(), v = AC.createGain(), st = t + n[0];
         o.type = voice[0]; o.frequency.value = n[1];
         v.gain.setValueAtTime(0.0001, st);
@@ -270,8 +278,17 @@ function sfxWin() {
     o.frequency.setValueAtTime(98, t); o.frequency.linearRampToValueAtTime(196, t + 0.5);
     v.gain.setValueAtTime(0.0001, t);
     v.gain.exponentialRampToValueAtTime(0.1, t + 0.3);
-    v.gain.exponentialRampToValueAtTime(0.0001, t + 1.6);
-    o.connect(v); v.connect(AC.destination); o.start(t); o.stop(t + 1.7);
+    v.gain.exponentialRampToValueAtTime(0.0001, t + 1.8);
+    o.connect(v); v.connect(AC.destination); o.start(t); o.stop(t + 1.9);
+    // the chord the figure was climbing towards, held under everything as it decays
+    [196.00, 246.94, 293.66, 392.00].forEach(hz => {
+      const c = AC.createOscillator(), cg = AC.createGain(), st = t + 0.42;
+      c.type = 'triangle'; c.frequency.value = hz; c.detune.value = (Math.random() * 8) - 4;
+      cg.gain.setValueAtTime(0.0001, st);
+      cg.gain.exponentialRampToValueAtTime(0.038, st + 0.18);
+      cg.gain.exponentialRampToValueAtTime(0.0001, st + 2.4);
+      c.connect(cg); cg.connect(AC.destination); c.start(st); c.stop(st + 2.5);
+    });
   } catch (e) {}
 }
 // and look like it: paper thrown in the air, which the field clears up after itself
@@ -281,8 +298,8 @@ function celebrate() {
   const box = document.createElement('div');
   box.id = 'cele';
   const cols = ['#ffcc4d', '#5cc8ff', '#c084fc', '#4ade80', '#ff5c6c', '#ffa657'];
-  let h = '';
-  for (let i = 0; i < 70; i++) {
+  let h = '<div class="flash"></div><div class="ring"></div><div class="ring b"></div><div class="ring c"></div>';
+  for (let i = 0; i < 120; i++) {
     h += '<i style="left:' + (Math.random() * 100).toFixed(1) + '%;' +
       'background:' + cols[(Math.random() * cols.length) | 0] + ';' +
       '--dx:' + ((Math.random() * 160) - 80).toFixed(0) + 'px;' +
