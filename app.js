@@ -150,20 +150,52 @@ function audioOn() { try { if (!AC) AC = new (window.AudioContext || window.webk
 function sfxFound() { beep(660, .1, 'triangle', .07); setTimeout(() => beep(990, .14, 'triangle', .07), 120); }
 // someone dropped into your lobby: quieter than 'found', it is not your cue to do anything
 function sfxJoin() { beep(520, .07, 'triangle', .05); setTimeout(() => beep(700, .1, 'triangle', .05), 90); }
-// the button that starts a run gets a charge: pitch and brightness climbing, then away
+// the button that starts a run gets a charge: low, muffled, and pulsing faster as it
+// fills. the resonant lowpass is what makes it sound like it is happening underwater
 function sfxStart() {
   if (!AC) return;
   try {
-    const t = AC.currentTime, o = AC.createOscillator(), f = AC.createBiquadFilter(), v = AC.createGain();
-    o.type = 'sawtooth';
-    o.frequency.setValueAtTime(130, t); o.frequency.exponentialRampToValueAtTime(880, t + 0.25);
-    f.type = 'lowpass';
-    f.frequency.setValueAtTime(520, t); f.frequency.exponentialRampToValueAtTime(5000, t + 0.25);
+    const t = AC.currentTime, END = 0.5;
+    const f = AC.createBiquadFilter(), trem = AC.createGain(), out = AC.createGain();
+    f.type = 'lowpass'; f.Q.value = 9;
+    f.frequency.setValueAtTime(190, t);
+    f.frequency.exponentialRampToValueAtTime(860, t + 0.3);
+    // two voices a few cents apart beat against each other, which thickens the water
+    [0, 9].forEach(det => {
+      const o = AC.createOscillator();
+      o.type = 'sine'; o.detune.value = det;
+      o.frequency.setValueAtTime(55, t);
+      o.frequency.exponentialRampToValueAtTime(280, t + 0.3);
+      o.connect(f); o.start(t); o.stop(t + END);
+    });
+    // the pulse: an LFO on the gain, speeding up so the charge feels like it is winding on
+    const lfo = AC.createOscillator(), depth = AC.createGain();
+    lfo.type = 'sine';
+    lfo.frequency.setValueAtTime(10, t);
+    lfo.frequency.linearRampToValueAtTime(27, t + 0.34);
+    depth.gain.value = 0.45;
+    trem.gain.setValueAtTime(0.55, t);
+    lfo.connect(depth); depth.connect(trem.gain);
+    lfo.start(t); lfo.stop(t + END);
+    out.gain.setValueAtTime(0.0001, t);
+    out.gain.exponentialRampToValueAtTime(0.16, t + 0.27);
+    out.gain.exponentialRampToValueAtTime(0.0001, t + END);
+    f.connect(trem); trem.connect(out); out.connect(AC.destination);
+  } catch (e) {}
+}
+// backing out is not the same gesture as choosing something, so it does not get the same
+// sound: shorter, quieter, falling away rather than landing
+function sfxBack() {
+  if (!AC) return;
+  try {
+    const t = AC.currentTime, o = AC.createOscillator(), v = AC.createGain();
+    o.type = 'sine';
+    o.frequency.setValueAtTime(300, t); o.frequency.exponentialRampToValueAtTime(155, t + 0.04);
     v.gain.setValueAtTime(0.0001, t);
-    v.gain.exponentialRampToValueAtTime(0.1, t + 0.19);
-    v.gain.exponentialRampToValueAtTime(0.0001, t + 0.4);
-    o.connect(f); f.connect(v); v.connect(AC.destination);
-    o.start(t); o.stop(t + 0.42);
+    v.gain.exponentialRampToValueAtTime(0.055, t + 0.005);
+    v.gain.exponentialRampToValueAtTime(0.0001, t + 0.055);
+    o.connect(v); v.connect(AC.destination);
+    o.start(t); o.stop(t + 0.06);
   } catch (e) {}
 }
 // every other press: short, dry, pitched down so it reads as a button and not a note
@@ -182,12 +214,15 @@ function sfxPress() {
 }
 // one listener per container beats a line in every handler: anything you press off the
 // board answers back, and the button that starts a run answers differently
+const BACKBTN = new Set(['bk', 'dcan', 'ivx', 'mateoff']);
 function uiClick(e) {
   const b = e.target && e.target.closest ? e.target.closest('button') : null;
   if (!b || b.disabled || REPLAY) return;
   audioOn();
   if (b.id === 'newsview' || b.classList.contains('npg')) return;   // the paper makes its own sound
-  if (b.id === 'go' || b.id === 'startm') sfxStart(); else sfxPress();
+  if (BACKBTN.has(b.id)) sfxBack();
+  else if (b.id === 'go' || b.id === 'startm') sfxStart();
+  else sfxPress();
 }
 // one reusable slice of white noise: the grit behind drums, punches and clicks
 let NOISE = null;
@@ -923,11 +958,12 @@ function escHint(on) {
   e.style.display = on && !onHome ? 'flex' : 'none';
 }
 function escBack() {
-  if ($('newsov')) return newsClose();
   if (REPLAY) return rpStop();
   // not mid-round: walking out there leaves the others waiting on a score
   // that never arrives. between rounds and on the result screens it is fine.
-  if (MP.phase === 'countdown' || MP.phase === 'playing') return;
+  if (MP.phase === 'countdown' || MP.phase === 'playing') return;   // nothing moves, so no sound
+  audioOn(); sfxBack();
+  if ($('newsov')) return newsClose();
   if (TUTOR) return TUT.stop();
   home();
 }
