@@ -35,11 +35,18 @@ button.dim:hover { color:var(--fg); border-color:#303a45; }
 .ghost { padding:10px 20px; font-size:14px; font-weight:800; }
 .small { padding:5px 10px; font-size:11px; font-weight:800; }
 .row { display:flex; gap:8px; align-items:center; flex-wrap:wrap; justify-content:center; }
-#modes { display:flex; gap:6px; }
-#modes button { padding:8px 16px; font-size:14px; font-weight:800; color:var(--dim); display:flex; flex-direction:column; align-items:center; gap:2px; min-width:72px; }
-#modes button span { font-size:30px; line-height:1; filter:grayscale(1) opacity(.6); transition:transform .15s, filter .15s; }
+#modes { display:flex; gap:9px; }
+#modes button { padding:10px 20px; font-size:15px; font-weight:800; letter-spacing:.5px; color:#b6c2d1;
+  display:flex; flex-direction:column; align-items:center; gap:3px; min-width:84px;
+  border:1px solid rgba(255,204,77,.4); background:linear-gradient(180deg,rgba(255,204,77,.1),rgba(255,204,77,.03));
+  box-shadow:0 3px 14px rgba(255,204,77,.12); transition:transform .12s, box-shadow .15s, border-color .15s; }
+#modes button:hover { border-color:var(--gold); color:#fff3d0; transform:translateY(-1px); box-shadow:0 5px 18px rgba(255,204,77,.28); }
+#modes button span { font-size:34px; line-height:1; filter:grayscale(1) opacity(.65); transition:transform .15s, filter .15s; }
 #modes button.on span { filter:none; transform:scale(1.2); }
-#modes button.on { color:#06111a; background:var(--gold); border-color:var(--gold); }
+#modes button.on { color:#06111a; background:var(--gold); border-color:var(--gold);
+  box-shadow:0 5px 20px rgba(255,204,77,.5); }
+/* the row did not look like a choice, so most people never made one */
+#modelbl { font-size:10px; font-weight:800; letter-spacing:2.4px; color:var(--gold); opacity:.85; margin-bottom:-4px; }
 #mascot { font-size:70px; line-height:1; display:flex; align-items:center; justify-content:center; width:320px; height:96px; }
 #mascot.m10 { animation:bound .5s infinite alternate; }
 #mascot.m20 { animation:bound .85s infinite alternate; }
@@ -516,6 +523,11 @@ ol.bb li .tv:hover { border-color:var(--acc); background:rgba(92,200,255,.3); }
   font-family:'JetBrains Mono',ui-monospace,monospace; font-size:11px; color:#4a4238;
   border:1px solid rgba(36,31,24,.18); border-radius:3px; padding:8px 10px; background:rgba(255,255,255,.6); }
 .nchat b { color:#1f6f9c; font-weight:800; }
+.npal { display:flex; flex-direction:column; gap:6px; }
+.npr { display:flex; align-items:center; gap:5px; }
+.npr span { font-family:'JetBrains Mono',ui-monospace,monospace; font-size:10px; font-weight:800;
+  letter-spacing:1px; color:#7a6f5c; width:58px; text-align:right; margin-right:3px; }
+.npr i { width:26px; height:17px; border-radius:2px; border:1px solid rgba(36,31,24,.3); }
 .nvs { display:flex; align-items:center; gap:12px; }
 .nvs .np { font-family:'JetBrains Mono',ui-monospace,monospace; font-size:12px; font-weight:800;
   padding:6px 14px; border-radius:3px; letter-spacing:.5px; }
