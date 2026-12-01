@@ -1023,7 +1023,7 @@ function FRIENDS_HTML(inLobby) {
   }
   // on the screen itself, adding someone is the whole point, so it gets the top and
   // the loudest box on the page. the lists underneath are what you read afterwards
-  const addBox = '<div class="addbox"><h3>\uD83D\uDD0D ADD A FRIEND</h3>' +
+  const addBox = '<div class="addbox"><h3>ADD A FRIEND</h3>' +
     '<div class="addrow"><input id="fadd" maxlength="16" placeholder="SEARCH A USERNAME" class="uc" autocomplete="off" spellcheck="false">' +
     '<button id="fgo">SEND</button></div><div class="fsug" id="fsug"></div><div id="ferr"></div></div>';
   // the ones you sent sit beside the ones you were sent, never in the same pile:
