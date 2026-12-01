@@ -147,9 +147,9 @@ function beep(f, d = .08, type = 'square', g = .08) {
 }
 function audioOn() { try { if (!AC) AC = new (window.AudioContext || window.webkitAudioContext)(); AC.resume(); } catch (e) {} }
 // somebody turned up: two notes, so you hear it even if you looked away
-function sfxFound() { beep(660, .1, 'triangle', .1); setTimeout(() => beep(990, .14, 'triangle', .1), 120); }
+function sfxFound() { beep(660, .1, 'triangle', .12); setTimeout(() => beep(990, .14, 'triangle', .12), 120); }
 // someone dropped into your lobby: quieter than 'found', it is not your cue to do anything
-function sfxJoin() { beep(520, .07, 'triangle', .075); setTimeout(() => beep(700, .1, 'triangle', .075), 90); }
+function sfxJoin() { beep(520, .07, 'triangle', .09); setTimeout(() => beep(700, .1, 'triangle', .09), 90); }
 // the button that starts a run gets a charge: the same climb as before, just lower and
 // less bright, so it reads as a wind-up rather than a chirp
 function sfxStart() {
@@ -161,7 +161,7 @@ function sfxStart() {
     f.type = 'lowpass'; f.Q.value = 1.2;
     f.frequency.setValueAtTime(380, t); f.frequency.exponentialRampToValueAtTime(2800, t + 0.26);
     v.gain.setValueAtTime(0.0001, t);
-    v.gain.exponentialRampToValueAtTime(0.17, t + 0.2);
+    v.gain.exponentialRampToValueAtTime(0.21, t + 0.2);
     v.gain.exponentialRampToValueAtTime(0.0001, t + 0.42);
     o.connect(f); f.connect(v); v.connect(AC.destination);
     o.start(t); o.stop(t + 0.44);
@@ -176,7 +176,7 @@ function sfxBack() {
     o.type = 'sine';
     o.frequency.setValueAtTime(300, t); o.frequency.exponentialRampToValueAtTime(155, t + 0.04);
     v.gain.setValueAtTime(0.0001, t);
-    v.gain.exponentialRampToValueAtTime(0.085, t + 0.005);
+    v.gain.exponentialRampToValueAtTime(0.105, t + 0.005);
     v.gain.exponentialRampToValueAtTime(0.0001, t + 0.055);
     o.connect(v); v.connect(AC.destination);
     o.start(t); o.stop(t + 0.06);
@@ -385,7 +385,7 @@ function musicStart() {
   MUSIC.on = true;
   MUSIC.g.gain.cancelScheduledValues(t);
   MUSIC.g.gain.setValueAtTime(Math.max(MUSIC.g.gain.value, 0.00001), t);
-  MUSIC.g.gain.exponentialRampToValueAtTime(0.5, t + 1.8);
+  MUSIC.g.gain.exponentialRampToValueAtTime(0.25, t + 1.8);
 }
 function musicStop(fade) {
   if (!MUSIC.on || !MUSIC.g) return;
@@ -511,7 +511,7 @@ function sfxPress() {
     o.type = 'triangle';
     o.frequency.setValueAtTime(560, t); o.frequency.exponentialRampToValueAtTime(240, t + 0.055);
     v.gain.setValueAtTime(0.0001, t);
-    v.gain.exponentialRampToValueAtTime(0.13, t + 0.007);
+    v.gain.exponentialRampToValueAtTime(0.16, t + 0.007);
     v.gain.exponentialRampToValueAtTime(0.0001, t + 0.085);
     o.connect(v); v.connect(AC.destination);
     o.start(t); o.stop(t + 0.1);
@@ -1006,7 +1006,7 @@ function sfxPaper() {
     }
     const src = AC.createBufferSource(); src.buffer = buf;
     const bp = AC.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = 2600; bp.Q.value = 0.7;
-    const g = AC.createGain(); g.gain.value = 0.24;
+    const g = AC.createGain(); g.gain.value = 0.29;
     src.connect(bp); bp.connect(g); g.connect(AC.destination); src.start();
   } catch (e) {}
 }
