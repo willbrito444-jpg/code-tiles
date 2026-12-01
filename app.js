@@ -949,7 +949,7 @@ async function declineRequest(id, dir) {
 async function removeFriend(id) { await rpc('remove_friend', { other: id }); }
 // banners for the people asking to be friends. keyed on the set of ids, so the
 // re-render this triggers cannot loop: the second pass finds the key unchanged.
-let fcards = { skins: {}, banners: {} }, fcardKey = '', foes = [], foesAt = 0;
+let fcards = { skins: {}, banners: {} }, fcardKey = '', foes = [], foesAt = 0, fsugT = 0;
 // people you have played against, for the suggestion list. refreshed at most once a
 // minute: it only changes when a match ends, and every friends render would ask.
 async function loadFoes(inLobby) {
@@ -1004,7 +1004,6 @@ function FRIENDS_HTML(inLobby) {
       (inLobby && on ? '<button class="small" data-inv="' + f.id + '">invite</button>' : '') +
       '<button class="small" data-unfriend="' + f.id + '" title="remove">\u00d7</button></div>';
   }).join('') : '<div class="empty">no friends yet \u2014 send someone a request</div>';
-  const pend = outgoing.length ? '<div class="empty">pending: ' + outgoing.map(r => esc(r.username)).join(', ') + '</div>' : '';
   // somebody you have already played is a better suggestion than any list we could invent
   const known = new Set([...friends.map(f => f.id), ...reqs.map(r => r.other_id), (me || {}).id]);
   const sugg = foes.filter(f => !known.has(f.uid)).slice(0, 5);
@@ -1012,11 +1011,34 @@ function FRIENDS_HTML(inLobby) {
     '<div class="f"><div class="n pname" data-prof="' + f.uid + '" data-pn="' + esc(f.username) + '">' + esc(f.username) + '</div>' +
     '<span class="cnt">' + f.matches + '</span>' +
     '<button class="small" data-fadd="' + esc(f.username) + '">add</button></div>').join('') + '</div>' : '';
-  return '<div class="friends" id="fr"><h4>FRIENDS <span style="color:var(--dim);font-weight:500">' +
-    (incoming.length ? '<b style="color:var(--gold)">' + incoming.length + ' request' + (incoming.length > 1 ? 's' : '') + '</b> \u00b7 ' : '') +
-    friends.filter(f => online.has(f.id)).length + ' online</span></h4>' +
-    reqHtml + list + pend + suggHtml +
-    '<div class="addrow"><input id="fadd" maxlength="16" placeholder="REQUEST BY USERNAME" class="uc"><button class="small" id="fgo">send</button></div><div id="ferr"></div></div>';
+  const nOn = friends.filter(f => online.has(f.id)).length;
+  // the lobby only has room for the short version: it is there so you can invite
+  // someone mid-setup, not so you can administer your friends list
+  if (inLobby) {
+    const pend = outgoing.length ? '<div class="empty">pending: ' + outgoing.map(r => esc(r.username)).join(', ') + '</div>' : '';
+    return '<div class="friends" id="fr"><h4>FRIENDS <span style="color:var(--dim);font-weight:500">' +
+      (incoming.length ? '<b style="color:var(--gold)">' + incoming.length + ' request' + (incoming.length > 1 ? 's' : '') + '</b> \u00b7 ' : '') +
+      nOn + ' online</span></h4>' + reqHtml + list + pend +
+      '<div class="addrow"><input id="fadd" maxlength="16" placeholder="REQUEST BY USERNAME" class="uc"><button class="small" id="fgo">send</button></div><div id="ferr"></div></div>';
+  }
+  // on the screen itself, adding someone is the whole point, so it gets the top and
+  // the loudest box on the page. the lists underneath are what you read afterwards
+  const addBox = '<div class="addbox"><h3>\uD83D\uDD0D ADD A FRIEND</h3>' +
+    '<div class="addrow"><input id="fadd" maxlength="16" placeholder="SEARCH A USERNAME" class="uc" autocomplete="off" spellcheck="false">' +
+    '<button id="fgo">SEND</button></div><div class="fsug" id="fsug"></div><div id="ferr"></div></div>';
+  // the ones you sent sit beside the ones you were sent, never in the same pile:
+  // these are waiting on you, those are waiting on them
+  const sentHtml = outgoing.length ? outgoing.map(r =>
+    '<div class="f sent"><div class="n pname" data-prof="' + r.other_id + '" data-pn="' + esc(r.username) + '">' + esc(r.username) + '</div>' +
+    '<button class="small x" data-cancel="' + r.other_id + '" title="cancel request">\u00d7</button></div>').join('')
+    : '<div class="empty">none waiting</div>';
+  const cols = '<div class="reqcols"><div class="rcol"><h4>REQUESTS' +
+    (incoming.length ? '<b class="cnt">' + incoming.length + '</b>' : '') + '</h4>' +
+    (incoming.length ? reqHtml : '<div class="empty">nobody has asked yet</div>') + '</div>' +
+    '<div class="rcol"><h4>SENT</h4>' + sentHtml + '</div></div>';
+  return '<div class="friends wide" id="fr">' + addBox + cols +
+    '<h4 class="fh">YOUR FRIENDS <span style="color:var(--dim);font-weight:500">' + nOn + ' online</span></h4>' +
+    list + suggHtml + '</div>';
 }
 function bindFriends(inLobby) {
   loadFriendCards(inLobby);
@@ -1027,14 +1049,37 @@ function bindFriends(inLobby) {
     try {
       const out = await sendRequest(n);
       inp.value = '';
+      const sg = $('fsug'); if (sg) sg.innerHTML = '';
       if (out === 'sent') { const t = await findId(n); if (t) pingUser(t, 'friendreq'); }
       await loadFriends(); refreshFriends(inLobby);
       const er = $('ferr'); if (er) er.innerHTML = '<span class="ok">' + (out === 'friends' ? 'you are now friends' : 'request sent') + '</span>';
     } catch (e) { const er = $('ferr'); if (er) er.innerHTML = '<span class="err">' + esc(e.message) + '</span>'; go.disabled = false; }
   };
-  if (inp) inp.addEventListener('keydown', e => { if (e.key === 'Enter') go.click(); });
+  if (inp) {
+    inp.addEventListener('keydown', e => { if (e.key === 'Enter') go.click(); });
+    const sg = $('fsug');
+    // typing a username exactly right is a lot to ask of someone who heard it once,
+    // so the box looks people up as you go and you pick the one you meant
+    if (sg) inp.addEventListener('input', () => {
+      const q = (inp.value || '').trim().toUpperCase();
+      clearTimeout(fsugT);
+      if (q.length < 2) { sg.innerHTML = ''; return; }
+      fsugT = setTimeout(async () => {
+        let rows = [];
+        try { const r = await rpc('search_players', { q }); rows = r.ok ? await r.json() : []; } catch (e) {}
+        if ((inp.value || '').trim().toUpperCase() !== q || !sg.isConnected) return;
+        const had = new Set([...friends.map(f => f.id), ...reqs.map(r => r.other_id)]);
+        sg.innerHTML = rows.length ? rows.map(x =>
+          '<button class="fsg" data-pick="' + esc(x.username) + '">' + esc(x.username) +
+          (had.has(x.id) ? '<span>already added</span>' : '') + '</button>').join('')
+          : '<div class="empty">no player by that name</div>';
+        sg.querySelectorAll('[data-pick]').forEach(b => b.onclick = () => { inp.value = b.dataset.pick; sg.innerHTML = ''; go.click(); });
+      }, 220);
+    });
+  }
   document.querySelectorAll('[data-acc]').forEach(b => b.onclick = async () => { b.disabled = true; await acceptRequest(b.dataset.acc); pingUser(b.dataset.acc, 'friendok'); await loadFriends(); refreshFriends(inLobby); });
   document.querySelectorAll('[data-dec]').forEach(b => b.onclick = async () => { b.disabled = true; await declineRequest(b.dataset.dec, 'in'); await loadFriends(); refreshFriends(inLobby); });
+  document.querySelectorAll('[data-cancel]').forEach(b => b.onclick = async () => { b.disabled = true; await declineRequest(b.dataset.cancel, 'out'); await loadFriends(); refreshFriends(inLobby); });
   document.querySelectorAll('[data-unfriend]').forEach(b => b.onclick = async () => { await removeFriend(b.dataset.unfriend); await loadFriends(); refreshFriends(inLobby); });
   document.querySelectorAll('[data-inv]').forEach(b => b.onclick = () => { MP.invite(b.dataset.inv); b.textContent = 'sent'; b.disabled = true; });
   document.querySelectorAll('[data-fadd]').forEach(b => b.onclick = async () => {
@@ -1604,7 +1649,7 @@ function bugScreen() {
 }
 
 function friendsScreen() {
-  show('<h1>Friends</h1><p>Send a request by exact username. They have to accept before you are added.</p>' +
+  show('<h1>Friends</h1><p>Search a username to send a request. They have to accept before you are added.</p>' +
     FRIENDS_HTML(false) + '<button class="ghost" id="bk">Back</button>', true);
   bindFriends(false);
   $('bk').onclick = home;
