@@ -150,37 +150,21 @@ function audioOn() { try { if (!AC) AC = new (window.AudioContext || window.webk
 function sfxFound() { beep(660, .1, 'triangle', .07); setTimeout(() => beep(990, .14, 'triangle', .07), 120); }
 // someone dropped into your lobby: quieter than 'found', it is not your cue to do anything
 function sfxJoin() { beep(520, .07, 'triangle', .05); setTimeout(() => beep(700, .1, 'triangle', .05), 90); }
-// the button that starts a run gets a charge: low, muffled, and pulsing faster as it
-// fills. the resonant lowpass is what makes it sound like it is happening underwater
+// the button that starts a run gets a charge: the same climb as before, just lower and
+// less bright, so it reads as a wind-up rather than a chirp
 function sfxStart() {
   if (!AC) return;
   try {
-    const t = AC.currentTime, END = 0.5;
-    const f = AC.createBiquadFilter(), trem = AC.createGain(), out = AC.createGain();
-    f.type = 'lowpass'; f.Q.value = 9;
-    f.frequency.setValueAtTime(190, t);
-    f.frequency.exponentialRampToValueAtTime(860, t + 0.3);
-    // two voices a few cents apart beat against each other, which thickens the water
-    [0, 9].forEach(det => {
-      const o = AC.createOscillator();
-      o.type = 'sine'; o.detune.value = det;
-      o.frequency.setValueAtTime(55, t);
-      o.frequency.exponentialRampToValueAtTime(280, t + 0.3);
-      o.connect(f); o.start(t); o.stop(t + END);
-    });
-    // the pulse: an LFO on the gain, speeding up so the charge feels like it is winding on
-    const lfo = AC.createOscillator(), depth = AC.createGain();
-    lfo.type = 'sine';
-    lfo.frequency.setValueAtTime(10, t);
-    lfo.frequency.linearRampToValueAtTime(27, t + 0.34);
-    depth.gain.value = 0.45;
-    trem.gain.setValueAtTime(0.55, t);
-    lfo.connect(depth); depth.connect(trem.gain);
-    lfo.start(t); lfo.stop(t + END);
-    out.gain.setValueAtTime(0.0001, t);
-    out.gain.exponentialRampToValueAtTime(0.16, t + 0.27);
-    out.gain.exponentialRampToValueAtTime(0.0001, t + END);
-    f.connect(trem); trem.connect(out); out.connect(AC.destination);
+    const t = AC.currentTime, o = AC.createOscillator(), f = AC.createBiquadFilter(), v = AC.createGain();
+    o.type = 'sawtooth';
+    o.frequency.setValueAtTime(85, t); o.frequency.exponentialRampToValueAtTime(470, t + 0.26);
+    f.type = 'lowpass'; f.Q.value = 1.2;
+    f.frequency.setValueAtTime(380, t); f.frequency.exponentialRampToValueAtTime(2800, t + 0.26);
+    v.gain.setValueAtTime(0.0001, t);
+    v.gain.exponentialRampToValueAtTime(0.11, t + 0.2);
+    v.gain.exponentialRampToValueAtTime(0.0001, t + 0.42);
+    o.connect(f); f.connect(v); v.connect(AC.destination);
+    o.start(t); o.stop(t + 0.44);
   } catch (e) {}
 }
 // backing out is not the same gesture as choosing something, so it does not get the same
