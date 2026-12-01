@@ -458,8 +458,9 @@ ol.bb li .tv:hover { border-color:var(--acc); background:rgba(92,200,255,.3); }
 #news li:first-child { color:var(--fg); }
 #news h4, #news li { text-align:left; }
 #news h4 { display:flex; align-items:center; gap:8px; }
-#news h4 #newsview { margin-left:auto; font-weight:800; letter-spacing:0; color:var(--acc);
-  border-color:rgba(92,200,255,.45); padding:3px 8px; font-size:10px; }
+#news h4 #newsview { margin-left:auto; font-weight:800; letter-spacing:.3px; padding:3px 9px; font-size:10px;
+  color:#fff; background:linear-gradient(180deg,#ff5c6c,#d62f40); border:0; box-shadow:0 2px 10px rgba(255,92,108,.45); }
+#news h4 #newsview:hover { filter:brightness(1.12); }
 /* the bug link is a way to be heard, so it looks like one */
 .bugl { display:inline-block; color:var(--fg); text-decoration:none; font-size:12px; font-weight:800;
   padding:6px 13px; border:1px solid #2b3744; border-radius:9px; background:#111923; }
@@ -474,6 +475,24 @@ ol.bb li .tv:hover { border-color:var(--acc); background:rgba(92,200,255,.3); }
   border-radius:14px; background:#0d131a; }
 .newsbig .nnum { font-size:11px; letter-spacing:1px; color:var(--pur); }
 .newsbig .ntext { font-size:17px; font-weight:800; line-height:1.6; letter-spacing:.5px; color:var(--fg); }
+.newsbig .nnum { display:flex; gap:10px; align-items:center; }
+.newsbig .ndate { color:var(--dim); letter-spacing:.3px; }
+.newsbig .nblurb { font-size:12px; color:var(--dim); line-height:1.7; max-width:400px; }
+/* a small scene of the thing itself, rather than a paragraph about it */
+.nart { display:flex; flex-direction:column; align-items:center; gap:8px; width:100%; }
+.nart .nbig { font-size:42px; line-height:1; letter-spacing:6px; }
+.nart .ncap { font-size:10px; color:#5d6a79; letter-spacing:.6px; }
+.nart .nmock { width:100%; max-width:260px; pointer-events:none; }
+.nart .nmock li { background:rgba(255,255,255,.04); }
+.nblink { animation:lbglow 1.5s ease-in-out infinite; }
+.nchat { width:100%; max-width:280px; display:flex; flex-direction:column; gap:4px; text-align:left;
+  font-size:11px; color:var(--dim); border:1px solid var(--line); border-radius:9px; padding:7px 9px; background:#0a1017; }
+.nchat b { color:var(--acc); font-weight:800; }
+.nvs { display:flex; align-items:center; gap:12px; }
+.nvs .np { font-size:12px; font-weight:800; padding:6px 14px; border-radius:9px; letter-spacing:.5px; }
+.nvs .np.a { background:rgba(92,200,255,.16); color:var(--acc); border:1px solid rgba(92,200,255,.4); }
+.nvs .np.b { background:rgba(255,166,87,.16); color:#ffa657; border:1px solid rgba(255,166,87,.4); }
+.nvs .nvsx { font-size:13px; font-weight:800; color:var(--dim); }
 /* a swatch of the three lanes on each colour button */
 .palpick .swat { display:inline-flex; gap:2px; margin-right:6px; vertical-align:-2px; }
 .palpick .swat i { width:9px; height:9px; border-radius:2px; display:block; }
