@@ -1996,7 +1996,7 @@ const MP = {
   renderDuel(state, err) {
     const dis = state === 'idle' ? '' : ' disabled';
     const modes = [[0, '\u26a1 any'], [10, MODE_ICON[10] + ' 10s'], [20, MODE_ICON[20] + ' 20s'], [30, MODE_ICON[30] + ' 30s']]
-      .map(m => '<button class="ghost fmtbtn' + (this.duelMode === m[0] ? ' on' : '') + '" data-dm="' + m[0] + '"' + dis + '>' + m[1] + '</button>').join('');
+      .map(m => '<button class="ghost fmtbtn dmbtn' + (this.duelMode === m[0] ? ' on' : '') + '" data-dm="' + m[0] + '"' + dis + '>' + m[1] + '</button>').join('');
     let action;
     const need = (this.duelTeam || 1) * 2;
     if (state === 'idle') action = '<div class="row"><button class="primary" id="dfind">' +
