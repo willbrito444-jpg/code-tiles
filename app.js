@@ -414,8 +414,8 @@ setInterval(() => {
   if (!AC) return;
   const quiet = !MUSICON || running || REPLAY || TUTOR || document.hidden ||
     MP.phase === 'countdown' || MP.phase === 'playing';
-  if (quiet) musicStop(0.8); else musicStart();
-}, 500);
+  if (quiet) musicStop(0.5); else musicStart();
+}, 250);
 // something heavy landing on loose rock: a sine falling through the floor with a
 // short grinding tail over it, cut off rather than allowed to ring
 function sfxCrash() {
@@ -645,6 +645,9 @@ function startRun(opts) {
   lbMode = DURATION; lbFresh = false;
   opts = opts || {};
   audioOn();
+  // the tick would not notice for up to half a second, which is long enough to hear:
+  // the run itself says so, and takes the music with it on the way in
+  musicStop(0.25);
   // a run with no seed cannot be played back, so solo runs get one of their own
   const seed = opts.seed !== undefined ? opts.seed : (Math.random() * 4294967296) >>> 0;
   rng = mulberry32(seed);
@@ -1092,6 +1095,7 @@ async function watchReplay(rid, back) {
 }
 function startReplay(row) {
   const rp = row.replay;
+  musicStop(0.25);
   MP.leave(); PRACTICE = false; TUTOR = false;
   running = false;                 // stop any loop still in the air before taking over
   REPLAY = true; rpMute = false; rpRow = row;
@@ -3026,7 +3030,7 @@ const MP = {
 // the game itself; only the board and the opponent are invented. it records nothing.
 const TUT = {
   wait: -1, lit: 0, solo: 0, was: 30, ready: false, back: '', BOT: 'TILEBOT',
-  start(back) { TUTOR = true; this.back = back || ''; this.lit = 0; this.solo = 0; this.ready = false; this.was = DURATION; this.intro(); },
+  start(back) { TUTOR = true; musicStop(0.25); this.back = back || ''; this.lit = 0; this.solo = 0; this.ready = false; this.was = DURATION; this.intro(); },
   stop() {
     TUTOR = false; this.wait = -1; running = false; onRoundEnd = null;
     this.hot(-1); $('hud').classList.remove('tut');
