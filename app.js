@@ -394,7 +394,7 @@ function musicStart() {
   MUSIC.on = true;
   MUSIC.g.gain.cancelScheduledValues(t);
   MUSIC.g.gain.setValueAtTime(Math.max(MUSIC.g.gain.value, 0.00001), t);
-  MUSIC.g.gain.exponentialRampToValueAtTime(0.25, t + 1.8);
+  MUSIC.g.gain.exponentialRampToValueAtTime(0.175, t + 0.9);
 }
 function musicStop(fade) {
   if (!MUSIC.on || !MUSIC.g) return;
@@ -441,6 +441,11 @@ setInterval(() => {
 }, 250);
 // kick the render off now rather than on the first press
 musRender();
+// and open the audio context now rather than on the first press. a browser that has
+// never played sound on this page hands back a suspended one, which the tick above
+// resumes the moment anything is touched; one that has hands it back already running,
+// and then the music is going before a single thing has been pressed.
+audioOn();
 // something heavy landing on loose rock: a sine falling through the floor with a
 // short grinding tail over it, cut off rather than allowed to ring
 function sfxCrash() {
@@ -3253,11 +3258,14 @@ const TUT = {
 // browsers refuse all sound until the page has been interacted with once. a button is
 // too late: this takes the first click, tap or key anywhere, so the music comes up as
 // soon as the page is touched at all rather than when something is pressed.
-['pointerdown', 'keydown', 'touchstart'].forEach(ev =>
+const WAKEV = ['pointerdown', 'pointerup', 'keydown', 'touchstart', 'touchend', 'click', 'wheel'];
+WAKEV.forEach(ev =>
   addEventListener(ev, function wake() {
-    ['pointerdown', 'keydown', 'touchstart'].forEach(e2 => removeEventListener(e2, wake));
     audioOn();
-  }, { once: false, capture: true }));
+    // only stop listening once it actually unlocked: a gesture the browser does not
+    // count towards sound should not be the one chance the page gets
+    if (AC && AC.state === 'running') WAKEV.forEach(e2 => removeEventListener(e2, wake, true));
+  }, { capture: true }));
 addEventListener('keydown', e => {
   if (e.metaKey || e.ctrlKey || e.altKey) return;
   const typing = e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA');
