@@ -709,6 +709,15 @@ function friendBtn(id, who) {
   }
   return '<div class="pfr"><button class="primary" id="pfadd">+ Add friend</button></div>';
 }
+// the thing you most want to do on someone else's profile is play them. a created
+// lobby is a 1v1 already, so this is: open one, and ping them into it
+function duelBtn(id) {
+  if (!me || guest || id === me.id) return '';
+  return '<div class="pfr">' + (online.has(id)
+    ? '<button class="primary" id="pduel">\ud83e\udd4a Invite to a 1v1</button>'
+    : '<button class="ghost" id="pduel" disabled>\ud83e\udd4a Invite to a 1v1</button>' +
+      '<span style="color:var(--dim);font-size:11px">not online right now</span>') + '</div>';
+}
 function bindFriendBtn(id, who) {
   const add = $('pfadd');
   if (add) add.onclick = async () => {
@@ -886,9 +895,16 @@ async function playerScreen(id, name) {
         '<div class="pstat"><span class="k">runs</span><b>' + (p.games | 0) + '</b><span class="v">logged</span></div>' +
       '</div>' + hh +
       '<p>joined ' + fmtJoined(p.joined) + ' · plays with <b>' + esc(themeName(p.theme)) + '</b> tiles and the <b>' + esc(soundName(p.sound)) + '</b> sound</p>' +
-      friendBtn(id, who) +
+      friendBtn(id, who) + duelBtn(id) +
       '<button class="ghost" id="bk">Back</button>', true);
     bindFriendBtn(id, who);
+    const pd = $('pduel');
+    if (pd) pd.onclick = () => {
+      profBack = null;
+      MP.create();          // a new room, 1v1 by default
+      MP.invite(id);
+      toastMsg('1v1 invite sent to ' + who);
+    };
     $('bk').onclick = () => { profBack = null; back(); };
   } catch (e) {
     show('<h1>' + esc(name || '') + '</h1><p>Could not load that profile.</p><button class="ghost" id="bk">Back</button>', true);
