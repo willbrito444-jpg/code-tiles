@@ -1428,8 +1428,11 @@ async function profileScreen() {
       '<div class="bnpicks">' + skinList + '</div>' +
       '<div id="ssave" class="empty">this dresses your whole box in the lobby</div></div>' +
     '</div></div>' +
-    '<button class="ghost" id="bk">Back</button>', true);
+    // the other place people go looking for it: the screen with their name on it
+    '<div class="row"><button class="ghost" id="bk">Back</button>' +
+    '<button class="ghost dim" id="pout">Log out</button></div>', true);
   $('bk').onclick = home;
+  $('pout').onclick = () => signOut();
   document.querySelectorAll('.wpick').forEach(b => b.onclick = async () => {
     document.querySelectorAll('.wpick').forEach(x => x.classList.toggle('on', x === b));
     $('wsave').innerHTML = '<span class="waiting">saving\u2026</span>';
