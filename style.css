@@ -147,10 +147,11 @@ textarea { font:inherit; padding:9px 11px; border:1px solid #273039; border-radi
   box-shadow:0 0 7px rgba(74,222,128,.9); animation:onlpulse 2s ease-in-out infinite; }
 @keyframes onlpulse { 0%,100% { opacity:.4; } 50% { opacity:1; } }
 #topbar .ogleft { color:#ffd98a; font-weight:700; }
-#topbar .inv { background:none; border:1px solid var(--line); color:var(--dim);
+#topbar .inv { background:linear-gradient(180deg,var(--acc),#2f9fe0); border:0; color:#06111a; font-weight:800;
+  box-shadow:0 3px 14px rgba(92,200,255,.4); letter-spacing:.3px;
   font-family:inherit; font-size:11px; padding:3px 11px; border-radius:20px; cursor:pointer; }
-#topbar .inv:hover { color:var(--fg); border-color:#3a4450; }
-#topbar .inv.ok { color:#4ade80; border-color:#4ade80; font-weight:800; }
+#topbar .inv:hover { filter:brightness(1.12); box-shadow:0 4px 18px rgba(92,200,255,.6); }
+#topbar .inv.ok { background:linear-gradient(180deg,#4ade80,#2fae5f); color:#06201180; color:#062011; box-shadow:0 3px 14px rgba(74,222,128,.45); }
 .wpick { background:none; border:0; padding:0; cursor:pointer; line-height:0; border-radius:4px; }
 .wpick.on { outline:2px solid var(--gold); outline-offset:2px; }
 .bnpick.wpick { line-height:1; padding:4px 10px; }
@@ -448,15 +449,25 @@ ol.bb li .tv:hover { border-color:var(--acc); background:rgba(92,200,255,.3); }
 #rpbar .rps { color:var(--dim); }
 #rpbar #rpmute { margin-left:auto; }
 /* what changed lately */
-#news { width:100%; max-width:660px; border:1px solid var(--line); border-radius:12px; padding:10px 14px; background:#0d131a; }
-#news h4 { margin:0 0 6px; font-size:11px; letter-spacing:1px; color:var(--pur); }
+#news { position:absolute; left:0; top:152px; width:228px; border:1px solid var(--line); border-radius:12px;
+  padding:8px 11px; background:#0d131a; }
+#news h4 { margin:0 0 5px; font-size:10px; letter-spacing:1px; color:var(--pur); }
 #news ul { list-style:none; margin:0; padding:0; display:flex; flex-direction:column; gap:4px; }
-#news li { font-size:11px; color:var(--dim); line-height:1.5; letter-spacing:.3px; }
+#news li { font-size:10px; color:var(--dim); line-height:1.45; letter-spacing:.2px; }
 #news li::before { content:'\203a '; color:var(--acc); font-weight:800; }
 #news li:first-child { color:var(--fg); }
 #news h4, #news li { text-align:left; }
 #news h4 { display:flex; align-items:center; gap:8px; }
-#news h4 #newsview { margin-left:auto; font-weight:800; letter-spacing:0; color:var(--acc); border-color:rgba(92,200,255,.45); }
+#news h4 #newsview { margin-left:auto; font-weight:800; letter-spacing:0; color:var(--acc);
+  border-color:rgba(92,200,255,.45); padding:3px 8px; font-size:10px; }
+/* the bug link is a way to be heard, so it looks like one */
+.bugl { display:inline-block; color:var(--fg); text-decoration:none; font-size:12px; font-weight:800;
+  padding:6px 13px; border:1px solid #2b3744; border-radius:9px; background:#111923; }
+.bugl:hover { border-color:var(--acc); color:var(--acc); }
+/* narrow screens have no room for a left column: it goes back in the flow */
+@media (max-width:900px) {
+  #news { position:static; width:100%; max-width:420px; margin:2px 0 4px; }
+}
 /* the reader: one item, middle of the screen */
 .newsbig { display:flex; flex-direction:column; align-items:center; gap:10px; padding:22px 20px; margin:6px 0;
   min-height:150px; justify-content:center; width:100%; max-width:520px; border:1px solid var(--line);
