@@ -1171,6 +1171,8 @@ function rpBar() {
   b.innerHTML = '<span class="rpt">\ud83d\udcfa REPLAY</span>' +
     '<b>' + esc((rpRow && rpRow.username) || '') + '</b>' +
     '<span class="rps">' + ((rpRow && rpRow.score) | 0) + ' in ' + ((rpRow && rpRow.mode) | 0) + 's</span>' +
+    // the day it was set: a score reads differently when you can see it is three weeks old
+    (rpRow && rpRow.created_at ? '<span class="rpd">\u00b7 ' + esc(fmtJoined(rpRow.created_at)) + '</span>' : '') +
     '<button class="small" id="rpmute">' + (rpMute ? '\ud83d\udd07 sound off' : '\ud83d\udd0a sound on') + '</button>' +
     '<button class="small" id="rpx"><kbd>Esc</kbd> exit</button>';
   $('rpmute').onclick = () => { rpMute = !rpMute; rpBar(); };
