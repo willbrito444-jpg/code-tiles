@@ -1311,3 +1311,17 @@ table.wtab td u { display:block; text-decoration:none; font-size:8.5px; opacity:
 .wgo .wplay:hover { background:rgba(255,204,77,.18); border-color:var(--gold); color:#fff; }
 #specslots.n4 .wgwrap { height:70px; }
 #specslots.n4 .wopt i { display:none; }
+
+/* a run nobody played says so, everywhere it is named */
+.shead .fakeb { font-style:normal; font:800 8px/1 'JetBrains Mono',monospace; letter-spacing:.1em;
+  background:rgba(255,204,77,.2); border:1px solid rgba(255,204,77,.55); color:#ffe9b3;
+  padding:3px 5px; border-radius:4px; white-space:nowrap; }
+.sslot:has(.fakeb) { border-style:dashed; }
+table.ctab td.cth.fk, table.ctab th.cth.fk { border-bottom-style:dashed; }
+table.ctab .cth u { display:block; text-decoration:none; font-size:7.5px; letter-spacing:.08em;
+  color:rgba(255,204,77,.85); font-weight:800; }
+.cline.fk { border-style:dashed; }
+.cmtxb { margin-top:10px; }
+.cmtxb .clines { margin-bottom:5px; }
+.cmtxb .empty { margin-top:6px; line-height:1.5; }
+.cmtxb .empty b { color:var(--fg); }
