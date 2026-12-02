@@ -1602,6 +1602,9 @@ function specRender() {
   const slots = $('specslots'), big = $('specbigwrap');
   if (!slots || !big) return;
   const runs = specFilled();
+  // the scrubber spans the longest run loaded, not a fixed second
+  const sc0 = $('specscrub');
+  if (sc0) { const e0 = specEnd(); sc0.max = String(e0); sc0.step = String(Math.max(10, Math.round(e0 / 600))); }
   slots.style.display = SPEC.view === 'graphs' ? 'none' : '';
   big.style.display = SPEC.view === 'graphs' ? '' : 'none';
   if (SPEC.view === 'graphs') {
@@ -2002,6 +2005,181 @@ function specStop() {
   const box = $('specfull'); if (box) box.remove();
 }
 
+/* ---------- trace: run the same seed somebody else ran, with their pace beside you ---------- */
+// the ghost does not go on the board. three lanes with two sets of highlights is a
+// worse game, not a harder one, so their run shows up as a score and a gap above the
+// field, where the duel bar already lives and your eyes already go between tiles
+const TRACE = { on: false, sim: null, who: '', mode: 20, their: 0, raf: 0, prev: 0, rid: 0, sq: 0, last: -1 };
+
+function traceScreen(msgTxt) {
+  TRACE.on = false;
+  show('<h2>👣 Trace a run</h2>' +
+    '<p>Pick a run and you play the <b>same tiles</b> they did, same seed, same clock.' +
+    ' Their score climbs beside yours while you go.</p>' +
+    (msgTxt ? '<p class="warn">' + esc(msgTxt) + '</p>' : '') +
+    '<div class="trsearch"><input id="trq" placeholder="a name, or a game number like 773" autocomplete="off" spellcheck="false"></div>' +
+    '<div id="trres"><div class="empty">loading the board…</div></div>' +
+    '<div class="row"><button class="small" id="bk">← back</button></div>', true);
+  $('bk').onclick = () => home();
+  const q = $('trq');
+  q.oninput = () => { clearTimeout(TRACE.sq); TRACE.sq = setTimeout(traceSearch, 140); };
+  q.focus();
+  traceBoard();
+}
+
+// the board is the obvious place to pick from, so it is what the picker opens on
+async function traceBoard() {
+  const r = await rpc('board_top_tv', { p_mode: DURATION, p_since: null }).catch(() => null);
+  const rows = r && r.ok ? await r.json() : [];
+  const box = $('trres'); if (!box || $('trq').value.trim()) return;
+  // the board lists a player once per run, so the same name can hold several of the
+  // top ten. one row per person keeps the picker a list of opponents, not of runs
+  const seen = {}, live = [];
+  rows.forEach(x => {
+    if (!x.rep || !x.rid || seen[x.uid] || live.length >= 10) return;
+    seen[x.uid] = 1;
+    live.push({ id: x.rid, username: x.username, score: x.best, mode: DURATION, rank: live.length + 1 });
+  });
+  box.innerHTML = '<div class="trhd">TOP ' + DURATION + 's · runs you can trace</div>' +
+    (live.length ? traceRowsHTML(live) : '<div class="empty">no recorded runs on this board yet</div>');
+  traceBind();
+}
+
+function traceRowsHTML(rows) {
+  return rows.map(x => '<div class="trrow">' +
+    (x.rank ? '<span class="trk">' + x.rank + '</span>' : '') +
+    '<b>' + esc(x.username || '?') + '</b>' +
+    '<span class="trsc">' + x.score + ' tiles</span>' +
+    '<span class="trmo">' + x.mode + 's</span>' +
+    (x.gid ? '<tt>' + esc(x.gid) + '</tt>' : '') +
+    '<button class="small go" data-tr="' + x.id + '" data-who="' + esc(x.username || '?') + '">race it</button>' +
+    '</div>').join('');
+}
+
+function traceBind() {
+  document.querySelectorAll('[data-tr]').forEach(b => {
+    b.onclick = () => traceStart(+b.dataset.tr, b.dataset.who);
+  });
+  document.querySelectorAll('[data-trp]').forEach(b => {
+    b.onclick = () => traceRuns(b.dataset.trp, b.dataset.who);
+  });
+}
+
+async function traceSearch() {
+  const box = $('trres'), v = $('trq').value.trim();
+  if (!box) return;
+  if (!v) return traceBoard();
+  const idq = v.match(/^#?\s*(\d+)\s*(?:\(\s*(\d+)\s*\))?$/);
+  if (idq) {
+    const r = await rpc('game_runs', { p_id: +idq[1] }).catch(() => null);
+    let rows = r && r.ok ? await r.json() : [];
+    if (idq[2]) rows = rows.filter(x => x.idx === +idq[2]);
+    box.innerHTML = '<div class="trhd">GAME #' + esc(idq[1]) + '</div>' +
+      (rows.length ? traceRowsHTML(rows) : '<div class="empty">no game numbered #' + esc(idq[1]) + '</div>');
+    return traceBind();
+  }
+  const r = await rpc('search_all', { q: v }).catch(() => null);
+  const people = r && r.ok ? await r.json() : [];
+  box.innerHTML = people.length
+    ? '<div class="trhd">PLAYERS</div>' + people.map(p => '<div class="trrow">' +
+        '<b>' + esc(p.username) + '</b>' +
+        '<button class="small" data-trp="' + p.id + '" data-who="' + esc(p.username) + '">their runs</button></div>').join('')
+    : '<div class="empty">nobody called "' + esc(v) + '"</div>';
+  traceBind();
+}
+
+async function traceRuns(pid, who) {
+  const box = $('trres'); if (!box) return;
+  box.innerHTML = '<div class="empty">loading ' + esc(who) + '…</div>';
+  const r = await rpc('player_runs', { p_id: pid }).catch(() => null);
+  const rows = r && r.ok ? await r.json() : [];
+  box.innerHTML = '<div class="trhd">' + esc(who).toUpperCase() + '</div>' +
+    (rows.length
+      ? traceRowsHTML(rows.map(x => ({ id: x.id, username: who, score: x.score, mode: x.mode, gid: x.gid })))
+      : '<div class="empty">no recorded runs yet</div>') +
+    '<div class="row"><button class="small" id="trb2">← search again</button></div>';
+  traceBind();
+  const b2 = $('trb2'); if (b2) b2.onclick = () => { $('trq').value = ''; traceBoard(); };
+}
+
+async function traceStart(rid, who) {
+  const r = await rpc('get_replay', { p_id: +rid }).catch(() => null);
+  const rows = r && r.ok ? await r.json() : [];
+  const row = rows[0];
+  if (!row || !row.replay || !row.replay.p || !row.replay.p.length) {
+    return traceScreen('That run has no recording, so there is nothing to race.');
+  }
+  const rp = row.replay;
+  TRACE.on = true; TRACE.sim = specSim(rp); TRACE.who = row.username || who || '?';
+  TRACE.mode = rp.d || 20; TRACE.their = row.score; TRACE.rid = +rid; TRACE.last = -1;
+  TRACE.prev = DURATION; setMode(TRACE.mode);
+  timeLeft = TRACE.mode;
+  const b = $('mpbar'); b.style.display = 'block'; b.className = 'tr';
+  traceBar(0, 0);
+  startRun({ seed: rp.s, onEnd: traceEnd });
+  cancelAnimationFrame(TRACE.raf);
+  TRACE.raf = requestAnimationFrame(traceTick);
+}
+
+// their clock starts on their first key and yours on yours, so the two runs are lined
+// up at the only moment that is the same for both: the first tile
+function traceTick() {
+  if (!TRACE.on) return;
+  if (running) {
+    const t = recT0 ? performance.now() - recT0 : 0;
+    const st = specAt(TRACE.sim, Math.min(t, TRACE.sim.ms));
+    if (st.s !== TRACE.last) { traceBar(st.s, score); TRACE.last = st.s; }
+    else traceBar(st.s, score);
+    TRACE.raf = requestAnimationFrame(traceTick);
+    return;
+  }
+  TRACE.raf = requestAnimationFrame(traceTick);
+}
+
+function traceBar(theirs, mine) {
+  const b = $('mpbar'); if (!b) return;
+  const gap = mine - theirs;
+  const top = Math.max(1, TRACE.their, theirs, mine);
+  b.innerHTML = '<span class="trwho">' + esc(TRACE.who) + ' <b>' + theirs + '</b></span>' +
+    '<span class="trrail"><i class="them" style="width:' + (theirs / top * 100).toFixed(1) + '%"></i>' +
+    '<i class="you" style="width:' + (mine / top * 100).toFixed(1) + '%"></i></span>' +
+    '<span class="trme">you <b>' + mine + '</b></span>' +
+    '<span class="trgap ' + (gap > 0 ? 'up' : gap < 0 ? 'dn' : '') + '">' +
+    (gap > 0 ? '+' + gap : gap < 0 ? String(gap) : 'level') + '</span>';
+}
+
+function traceEnd(mine) {
+  TRACE.on = false; cancelAnimationFrame(TRACE.raf); TRACE.raf = 0;
+  const b = $('mpbar'); b.style.display = 'none'; b.className = '';
+  const theirs = TRACE.their, won = mine > theirs, tie = mine === theirs;
+  const who = TRACE.who, rid = TRACE.rid, mode = TRACE.mode;
+  show('<h2>' + (won ? '🏆 you beat ' + esc(who) : tie ? '🤝 dead level' : '👣 ' + esc(who) + ' holds') + '</h2>' +
+    '<div class="trend"><div class="tre' + (won ? ' win' : '') + '"><b>' + mine + '</b><span>you</span></div>' +
+    '<div class="trv">vs</div>' +
+    '<div class="tre' + (!won && !tie ? ' win' : '') + '"><b>' + theirs + '</b><span>' + esc(who) + '</span></div></div>' +
+    '<p>' + (won ? 'Same tiles, same clock, and you got ' + (mine - theirs) + ' more.'
+      : tie ? 'Same tiles, same clock, same score.'
+      : 'Same tiles, same clock, ' + (theirs - mine) + ' behind. The run is on the board if you want to see where it went.') + '</p>' +
+    '<div class="row"><button class="primary" id="tragain">↻ race it again</button>' +
+    '<button class="ghost" id="trwat">📺 watch theirs</button></div>' +
+    '<div class="row">' +
+    (innerWidth >= SPEC_MIN ? '<button class="ghost" id="tran">📊 analyse both</button>' : '') +
+    '<button class="ghost" id="trpick">👣 another run</button></div>' +
+    '<div class="row"><button class="small" id="bk">← home</button></div>', true);
+  $('bk').onclick = () => { setMode(TRACE.prev); home(); };
+  $('tragain').onclick = () => traceStart(rid, who);
+  $('trwat').onclick = () => watchReplay(rid, () => traceEnd(mine));
+  $('trpick').onclick = () => { setMode(TRACE.prev); traceScreen(); };
+  const an = $('tran');
+  if (an) an.onclick = () => { setMode(TRACE.prev); specOpen(rid); };
+}
+
+function traceStop() {
+  TRACE.on = false; cancelAnimationFrame(TRACE.raf); TRACE.raf = 0;
+  const b = $('mpbar'); if (b) { b.style.display = 'none'; b.className = ''; }
+  if (TRACE.prev) setMode(TRACE.prev);
+}
+
 // a hundred rows in a box eight deep: the one that moved has to come to you, lit,
 // or the board after a run is the same wall of other people's names it was before
 function lightMyRow(box, pb, sc) {
@@ -2109,6 +2287,7 @@ function escBack() {
   if ($('newsov')) return newsClose();
   if ($('specpick')) { $('specpick').remove(); return; }
   if (SPEC.on) { specStop(); return home(); }
+  if (TRACE.on) { traceStop(); return traceScreen(); }
   if (TUTOR) return TUT.stop();
   home();
 }
@@ -2812,6 +2991,7 @@ function home() {
     // on hover as well as on click
     '<div class="row"><button class="primary" id="go">Start</button><button class="ghost' + lk + '"' + lkt + ' id="mp">\ud83c\udfdf\uFE0F Join / create a lobby</button></div>' +
     '<div class="row"><button class="ghost" id="tut">\u2753 How to play</button>' +
+      '<button class="ghost traceb" id="trace">\uD83D\uDC63 Trace a run</button>' +
       (innerWidth >= SPEC_MIN ? '<button class="ghost specb" id="spec">\uD83D\uDCCA Analyse a run</button>' : '') + '</div>' +
     '<div class="row"><button class="ghost' + lk + '"' + lkt + ' id="duel">\ud83e\udd4a 1v1</button><button class="ghost' + lk + '"' + lkt + ' id="duel2">\u2694\uFE0F 2v2</button></div>' +
     '<div class="row"><button class="ghost" id="sett">\u2699\uFE0F Settings</button><button class="ghost' + lk + '"' + lkt + ' id="frs">\uD83D\uDC65 Friends' +
@@ -2827,6 +3007,7 @@ function home() {
   $('go').onclick = () => startRun();
   $('tut').onclick = () => TUT.start();
   const spb = $('spec'); if (spb) spb.onclick = () => spectateScreen();
+  $('trace').onclick = () => traceScreen();
   $('mp').onclick = () => guest ? wantAccount('Lobbies need an account \u2014 the other players need someone to play against.') : MP.menu();
   $('duel').onclick = () => guest ? wantAccount('1v1 needs an account so your opponent knows who they beat.') : MP.duel(1);
   $('duel2').onclick = () => guest ? wantAccount('2v2 needs an account so your team knows who you are.') : MP.duel(2);
