@@ -1140,8 +1140,8 @@ button.locked::after { content:' \1f512'; font-size:10px; }
 /* ---------- trace ---------- */
 .traceb { border-color:rgba(192,132,252,.45) !important; }
 .traceb:hover { border-color:#c084fc !important; background:rgba(192,132,252,.1) !important; }
-.trsearch { margin:10px 0 6px; }
-#trq { width:100%; max-width:420px; padding:10px 12px; font:600 14px/1 'JetBrains Mono',monospace;
+.trsearch { margin:10px 0 6px; display:flex; justify-content:center; }
+#trq { width:min(360px,86vw); padding:10px 12px; font:600 14px/1 'JetBrains Mono',monospace;
   color:var(--fg); background:rgba(255,255,255,.05); border:1px solid rgba(255,255,255,.14);
   border-radius:10px; outline:none; }
 #trq:focus { border-color:#c084fc; background:rgba(192,132,252,.07); }
