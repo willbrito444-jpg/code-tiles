@@ -990,10 +990,42 @@ button.locked::after { content:' \1f512'; font-size:10px; }
   padding:6px 13px; font-size:11px; font-weight:700; letter-spacing:.4px; cursor:pointer; transition:.14s; }
 .schip:hover { border-color:#3b4754; color:var(--fg); }
 .schip.on { background:rgba(92,200,255,.14); border-color:rgba(92,200,255,.5); color:#cdeeff; }
+.addchip { background:linear-gradient(180deg,rgba(74,222,128,.22),rgba(74,222,128,.12));
+  border-color:rgba(74,222,128,.7); color:#cdf8dc; font-weight:800; padding:7px 16px;
+  box-shadow:0 0 0 0 rgba(74,222,128,.45); animation:addpulse 2.6s ease-out infinite; }
+.addchip:hover { background:rgba(74,222,128,.34); border-color:#4ade80; color:#fff; animation:none; }
+@keyframes addpulse { 0% { box-shadow:0 0 0 0 rgba(74,222,128,.4); } 70%,100% { box-shadow:0 0 0 9px rgba(74,222,128,0); } }
+.vgroup { display:flex; gap:4px; }
+.vchip.on { background:rgba(192,132,252,.16); border-color:rgba(192,132,252,.55); color:#e6d2ff; }
+.mchip.on { background:rgba(255,204,77,.16); border-color:rgba(255,204,77,.55); color:var(--gold); }
+.sdiv { width:1px; align-self:stretch; background:rgba(255,255,255,.12); margin:0 2px; }
+/* the analysis view: one chart, all of them on it */
+#specbigwrap { flex:1 1 auto; min-height:0; display:flex; flex-direction:column; gap:8px;
+  background:rgba(14,20,27,.72); border:1px solid #222b35; border-radius:12px; padding:10px; }
+#speclegend { display:flex; flex-wrap:wrap; gap:7px; flex:0 0 auto; }
+.lgi { display:flex; align-items:center; gap:6px; font-size:11px; font-weight:700; color:var(--fg);
+  background:rgba(255,255,255,.04); border:1px solid #242d37; border-radius:999px; padding:4px 11px; }
+.lgi i { width:9px; height:9px; border-radius:50%; background:var(--sc); box-shadow:0 0 8px var(--sc); }
+.lgi b { color:var(--gold); font-variant-numeric:tabular-nums; }
+.lgi em { font-style:normal; font-size:9px; color:var(--dim); }
+.lgi.empty { color:var(--dim); font-weight:400; }
+#specbig { flex:1 1 auto; min-height:0; width:100%; display:block; cursor:crosshair;
+  background:#0a0e13; border-radius:9px; border:1px solid #1b232c; }
 #spectools .sgap { width:8px; }
 #specslots { display:grid; gap:14px; width:100%; flex:1 1 auto; min-height:0; }
-#specslots.one { grid-template-columns:minmax(0,620px); justify-content:center; }
-#specslots.two { grid-template-columns:repeat(2,minmax(0,1fr)); }
+#specslots.n1 { grid-template-columns:minmax(0,620px); justify-content:center; }
+#specslots.n2 { grid-template-columns:repeat(2,minmax(0,1fr)); }
+#specslots.n3 { grid-template-columns:repeat(3,minmax(0,1fr)); gap:10px; }
+#specslots.n4 { grid-template-columns:repeat(4,minmax(0,1fr)); gap:8px; }
+/* the empty invitation never takes a share of the room from a run that is loaded */
+#specslots.n2 .sslot.empty, #specslots.n3 .sslot.empty { min-height:0; }
+#specslots.n3 .sslot, #specslots.n4 .sslot { padding:8px; gap:5px; }
+#specslots.n3 .sstrip, #specslots.n4 .sstrip { height:30px; flex:0 0 30px; }
+#specslots.n3 .sgraph, #specslots.n4 .sgraph { height:76px; flex:0 0 76px; }
+#specslots.n4 .sstats > div { flex:1 1 44px; padding:4px 5px; }
+#specslots.n4 .sstats b { font-size:14px; }
+#specslots.n3 .shead .sdim, #specslots.n4 .shead .sdim { display:none; }
+#specslots.n4 .skps { width:20px; flex:0 0 20px; }
 .sslot { display:flex; flex-direction:column; gap:7px; background:rgba(14,20,27,.72); border:1px solid #222b35;
   border-radius:12px; padding:10px; min-width:0; min-height:0; }
 .sslot.empty { align-items:center; justify-content:center; min-height:220px; border-style:dashed; border-color:#2b3744; }
@@ -1002,6 +1034,9 @@ button.locked::after { content:' \1f512'; font-size:10px; }
 .sadd:hover { background:rgba(74,222,128,.2); border-color:rgba(74,222,128,.75); }
 .shead { display:flex; align-items:center; gap:8px; font-size:12px; min-width:0; }
 .shead b { color:var(--fg); font-size:13px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.shead .sdot { width:9px; height:9px; border-radius:50%; flex:0 0 9px; background:var(--sc,#5cc8ff);
+  box-shadow:0 0 8px var(--sc,#5cc8ff); }
+.sslot { border-top:2px solid var(--sc,transparent); }
 .shead .ssc { color:var(--gold); font-weight:800; font-variant-numeric:tabular-nums; white-space:nowrap; }
 .shead .ssc u { text-decoration:none; color:#fff; font-size:15px; }
 .shead .sdim { color:var(--dim); font-size:10.5px; white-space:nowrap; margin-left:auto; }
@@ -1075,6 +1110,24 @@ button.locked::after { content:' \1f512'; font-size:10px; }
 .sprun span { color:var(--fg); }
 .sprun i { color:var(--dim); font-style:normal; }
 .sprun u { margin-left:auto; color:var(--dim); text-decoration:none; font-size:10px; }
+/* the game's number, set apart so it reads as something you can type back in */
+.sprun tt, .mg tt { font-family:inherit; font-size:9.5px; font-weight:800; letter-spacing:.3px;
+  color:#cdeeff; background:rgba(92,200,255,.12); border:1px solid rgba(92,200,255,.3);
+  border-radius:5px; padding:2px 6px; white-space:nowrap; }
+.spall { align-self:stretch; text-align:center; padding:7px 10px; font-size:11px;
+  background:rgba(74,222,128,.14); border-color:rgba(74,222,128,.55); color:#cdf8dc; }
+.spall:hover { background:rgba(74,222,128,.3); border-color:#4ade80; color:#fff; }
+#rpbar .rpan { color:#cdeeff; border-color:rgba(92,200,255,.5); }
+#rpbar .rpan:hover { border-color:var(--acc); background:rgba(92,200,255,.14); }
+.mgl { display:flex; flex-direction:column; gap:4px; max-height:260px; overflow:auto; }
+.mg { display:flex; align-items:center; gap:8px; font-size:11px; padding:5px 8px;
+  background:rgba(255,255,255,.035); border:1px solid #212a33; border-radius:8px; }
+.mg b { font-size:15px; font-weight:800; color:var(--gold); min-width:30px; font-variant-numeric:tabular-nums; }
+.mg span { color:var(--fg); }
+.mg i { color:var(--dim); font-style:normal; }
+.mg u { margin-left:auto; color:var(--dim); text-decoration:none; font-size:10px; }
+.mg .small { padding:2px 7px; line-height:1.2; }
+.mgan { color:#cdeeff; border-color:rgba(92,200,255,.45); }
 .sprun em { font-style:normal; font-size:8.5px; font-weight:800; letter-spacing:1px; color:#0b0f14;
   background:var(--gold); border-radius:4px; padding:2px 5px; }
 #topbar .specb, .row button.specb { color:#bdf5d1; border-color:rgba(74,222,128,.45); }
