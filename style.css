@@ -1294,3 +1294,20 @@ table.wtab td u { display:block; text-decoration:none; font-size:8.5px; opacity:
 .ntrail i.them { top:0; width:100%; background:#c084fc; }
 .ntrail i.you { bottom:0; width:88%; background:var(--acc); }
 .ntrg { font-weight:800; color:#ff7b72; }
+
+/* the what-if switches, its graph, and the way into the run that did not happen */
+.wopts { display:flex; flex-wrap:wrap; gap:4px; margin-bottom:7px; }
+.wopt { text-align:left; background:rgba(255,255,255,.04); border:1px solid #28313c;
+  border-radius:7px; padding:4px 7px; cursor:pointer; transition:.12s; color:var(--dim); }
+.wopt b { display:block; font:800 9.5px/1.2 'JetBrains Mono',monospace; color:var(--fg); }
+.wopt i { font-style:normal; font-size:8px; opacity:.6; }
+.wopt:hover { border-color:#3d4a59; }
+.wopt.on { background:rgba(255,204,77,.16); border-color:rgba(255,204,77,.6); }
+.wopt.on b { color:#ffe9b3; }
+.wgwrap { height:92px; margin:7px 0 4px; }
+.wcv { width:100%; height:100%; display:block; }
+.wgo { display:flex; flex-wrap:wrap; gap:4px; margin-bottom:3px; }
+.wgo .wplay { border-color:rgba(255,204,77,.5); color:#ffe9b3; }
+.wgo .wplay:hover { background:rgba(255,204,77,.18); border-color:var(--gold); color:#fff; }
+#specslots.n4 .wgwrap { height:70px; }
+#specslots.n4 .wopt i { display:none; }
