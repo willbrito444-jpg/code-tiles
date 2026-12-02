@@ -2009,7 +2009,10 @@ async function specOpenPair(rid, rp, name, score) {
 function specOpen(rid, slot) {
   if (!specDesktop()) return;
   if (!SPEC.on) spectateScreen();
-  const i = slot === undefined ? specNextFree() : slot;
+  let i = slot === undefined ? specNextFree() : slot;
+  // nothing free because the last visit filled it: the oldest run steps aside rather
+  // than the button doing nothing
+  if (i < 0) { const f = specFilled(); i = f.length ? f[f.length - 1].ci : 0; }
   if (i >= 0) specLoad(i, rid, '');
 }
 // every run of yours that was recorded, newest first, with the number that pulls it
@@ -2046,13 +2049,16 @@ function spectateScreen() {
   if (!specDesktop()) return;
   MP.leave(); running = false; REPLAY = false;
   musicStop(0.4);
-  SPEC.on = true; SPEC.t = 0; SPEC.playing = false; SPEC.last = 0;
+  // the clock only goes back to the start when there is nothing loaded to come back to
+  SPEC.on = true; SPEC.playing = false; SPEC.last = 0;
+  if (!specCount()) SPEC.t = 0;
   // its own layer on the body rather than a panel inside the game's 900px column:
   // two boards, their meters and their strips want the whole window
   const old = $('specfull'); if (old) old.remove();
   const box = document.createElement('div');
   box.id = 'specfull';
   box.innerHTML = '<div id="spectop"><h2>\uD83D\uDCCA ANALYSE</h2><div id="spectools"></div>' +
+    '<button class="schip sclear" id="specclr">\u21BA clear all</button>' +
     '<button class="schip sclose" id="bk"><kbd>Esc</kbd> close</button></div>' +
     '<div id="specslots" class="n1"></div>' +
 
@@ -2077,6 +2083,8 @@ function spectateScreen() {
   });
   const sc = $('specscrub');
   sc.oninput = () => { SPEC.t = +sc.value; SPEC.playing = false; specPlayBtn(); specFrame(); };
+  const clr = $('specclr');
+  if (clr) clr.onclick = () => specClear();
   specTools(); specRender(); specPlayBtn();
   addEventListener('resize', specResize);
   cancelAnimationFrame(SPEC.raf);
@@ -2100,12 +2108,22 @@ function specResize() {
   SPEC.charts.forEach(pn => specSizeChart(pn));
   specFrame();
 }
+// closing analyse is not the same as finishing with it: the runs you loaded and the
+// charts you set up stay, so coming back puts you where you were
 function specStop() {
   SPEC.on = false; SPEC.playing = false;
   cancelAnimationFrame(SPEC.raf); SPEC.raf = 0;
   removeEventListener('resize', specResize);
-  SPEC.slots = [null, null, null, null]; SPEC.charts = [];
+  // the elements are about to be removed, so the handles to them have to go with them
+  SPEC.slots.forEach(sl => { if (sl) { sl.cv = sl.ctx = sl.sv = sl.sctx = sl.gv = sl.gctx = sl.fire = sl.kpsn = sl.live = null; } });
+  SPEC.charts.forEach(pn => { pn.cv = null; pn.ctx = null; pn.hx = -1; });
   const box = $('specfull'); if (box) box.remove();
+}
+// and the way to actually finish with it
+function specClear() {
+  SPEC.slots = [null, null, null, null]; SPEC.charts = [];
+  SPEC.t = 0; SPEC.playing = false;
+  specRender(); specTools(); specPlayBtn();
 }
 
 /* ---------- trace: run the same seed somebody else ran, with their pace beside you ---------- */
