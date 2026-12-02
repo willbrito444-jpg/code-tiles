@@ -725,8 +725,9 @@ function loop(now) {
 }
 function finish() {
   beep(523, .15, 'triangle', .1); setTimeout(() => beep(659, .15, 'triangle', .1), 120); setTimeout(() => beep(784, .3, 'triangle', .1), 240);
-  // practice and the tutorial are inert: no row written, and your best does not move
-  const inert = PRACTICE || TUTOR;
+  // practice, the tutorial and a trace are inert: no row written, and your best does
+  // not move. a trace is a known seed, so it is a measurement, not a score
+  const inert = PRACTICE || TUTOR || TRACE.on;
   const pb = !inert && score > best;
   if (pb) { best = score; ls.set('codeTilesSprint' + DURATION, best); $('best').textContent = best; }
   const logging = inert ? null : logRun(DURATION, score, misses, rec);
@@ -1177,7 +1178,7 @@ function rpBar() {
     '<span class="rps">' + ((rpRow && rpRow.score) | 0) + ' in ' + ((rpRow && rpRow.mode) | 0) + 's</span>' +
     // the day it was set: a score reads differently when you can see it is three weeks old
     (rpRow && rpRow.created_at ? '<span class="rpd">\u00b7 ' + esc(fmtJoined(rpRow.created_at)) + '</span>' : '') +
-    (innerWidth >= SPEC_MIN && rpRow && rpRow.id
+    (specDesktop() && rpRow && rpRow.id
       ? '<button class="small rpan" id="rpan">\ud83d\udcca analyse</button>' : '') +
     '<button class="small" id="rpmute">' + (rpMute ? '\ud83d\udd07 sound off' : '\ud83d\udd0a sound on') + '</button>' +
     '<button class="small" id="rpx"><kbd>Esc</kbd> exit</button>';
@@ -1215,7 +1216,7 @@ function rpStop() {
 // which is also why two runs can be on screen at once when the engine has one board.
 const SPEC = { on: false, slots: [null, null, null, null], t: 0, playing: false, rate: 1, raf: 0, last: 0,
   show: { kps: true, strip: true, graph: true, stats: true }, pick: -1, sq: 0,
-  view: 'boards', metric: 'lead', hx: -1, bctx: null, bw: 0, bh: 0 };
+  charts: [] };
 const SPEC_MAX = 4;           // four runs is the most that stays readable side by side
 // one colour per slot, used by the slot, its dot and its line on the big chart
 const SPEC_COL = ['#5cc8ff', '#ffa657', '#c084fc', '#4ade80'];
@@ -1439,11 +1440,50 @@ function specStrip(sl, t) {
 const SPEC_MET = {
   pace:  { label: 'PACE',  unit: 'keys/s' },
   score: { label: 'SCORE', unit: 'tiles' },
-  lead:  { label: 'LEAD',  unit: 'tiles ahead' }
+  lead:  { label: 'LEAD',  unit: 'tiles ahead' },
+  gap:   { label: 'GAP',   unit: 'ms per tile' },
+  miss:  { label: 'MISS',  unit: 'misses' },
+  froze: { label: 'FROZE', unit: 's lost' }
 };
+// how long each tile took, held until the next one: the flat stretches are rhythm and
+// the spikes are hesitation, which is the thing a player can actually go and fix
+function specGapCurve(sim) {
+  const hits = sim.ev.filter(e => e.k === 'h'), out = [];
+  for (let i = 0; i <= SPEC_PTS; i++) {
+    const t = i / SPEC_PTS * sim.ms;
+    let g = 0;
+    for (let j = 1; j < hits.length && hits[j].t <= t; j++) g = hits[j].t - hits[j - 1].t;
+    out.push(g);
+  }
+  return out;
+}
+function specMissCurve(sim) {
+  const out = [];
+  for (let i = 0; i <= SPEC_PTS; i++) {
+    const t = i / SPEC_PTS * sim.ms;
+    let n = 0;
+    for (let j = 0; j < sim.ev.length && sim.ev[j].t <= t; j++) if (sim.ev[j].k === 'm') n++;
+    out.push(n);
+  }
+  return out;
+}
+// the seconds a run spent frozen, adding up: it is the real cost of a miss
+function specFrozeCurve(sim) {
+  const out = [];
+  for (let i = 0; i <= SPEC_PTS; i++) {
+    const t = i / SPEC_PTS * sim.ms;
+    let f = 0;
+    sim.ev.forEach(e => { if (e.k === 'm' && e.t <= t) f += Math.max(0, Math.min(t, e.u) - e.t); });
+    out.push(f / 1000);
+  }
+  return out;
+}
 function specSeries(sl, metric, others) {
   if (metric === 'pace') return sl.curve;
   if (metric === 'score') return sl.scurve;
+  if (metric === 'gap') return sl.gcurve || (sl.gcurve = specGapCurve(sl.sim));
+  if (metric === 'miss') return sl.mcurve || (sl.mcurve = specMissCurve(sl.sim));
+  if (metric === 'froze') return sl.fcurve || (sl.fcurve = specFrozeCurve(sl.sim));
   // lead: this run against the best of the others at the same moment
   return sl.scurve.map((v, i) => {
     let best = 0;
@@ -1451,21 +1491,27 @@ function specSeries(sl, metric, others) {
     return v - best;
   });
 }
-function specBigGraph(t) {
-  const cv = $('specbig');
-  if (!cv || !SPEC.bctx) return;
-  const c = SPEC.bctx, w = SPEC.bw, h = SPEC.bh;
+function specChart(pn, t) {
+  if (!pn.ctx) return;
+  const c = pn.ctx, w = pn.w, h = pn.h;
   if (!w || !h) return;
-  const runs = specFilled();
-  const pad = { l: 46, r: 14, t: 16, b: 22 };
+  // each chart keeps its own set of switched-off lines, so two charts of the same
+  // runs can ask different questions
+  const all = specFilled(), runs = all.filter(r => !pn.hide[r.ci]);
+  const pad = { l: w < 420 ? 32 : 46, r: 12, t: 12, b: 20 };
   const gw = w - pad.l - pad.r, gh = h - pad.t - pad.b;
   c.clearRect(0, 0, w, h);
-  if (!runs.length) return;
+  if (!runs.length) {
+    c.font = "700 10px 'JetBrains Mono',ui-monospace,monospace";
+    c.fillStyle = 'rgba(255,255,255,.3)'; c.textAlign = 'center'; c.textBaseline = 'middle';
+    c.fillText(all.length ? 'every line is switched off' : 'load a run to chart', w / 2, h / 2);
+    return;
+  }
   const span = specEnd() || 1;
-  const series = runs.map(sl => specSeries(sl, SPEC.metric, runs));
+  const series = runs.map(sl => specSeries(sl, pn.metric, runs));
   let lo = 0, hi = 0;
   series.forEach(s => s.forEach(v => { if (v > hi) hi = v; if (v < lo) lo = v; }));
-  if (SPEC.metric === 'pace') { hi = Math.max(4, Math.ceil(Math.max.apply(null, runs.map(r => r.peak)))); lo = 0; }
+  if (pn.metric === 'pace') { hi = Math.max(4, Math.ceil(Math.max.apply(null, runs.map(r => r.peak)))); lo = 0; }
   if (hi === lo) hi = lo + 1;
   const pxOf = ms => pad.l + ms / span * gw;
   const pyOf = v => pad.t + gh - (v - lo) / (hi - lo) * gh;
@@ -1501,15 +1547,16 @@ function specBigGraph(t) {
     sl.sim.ev.forEach(e => {
       if (e.k !== 'm') return;
       c.fillStyle = col; c.globalAlpha = .55;
-      c.fillRect(pxOf(e.t) - 1, pad.t + gh - 4 - k * 5, 2, 4);
+      if (pn.metric !== 'miss') c.fillRect(pxOf(e.t) - 1, pad.t + gh - 4 - k * 5, 2, 4);
       c.globalAlpha = 1;
     });
   });
   // the crosshair reads the exact value off every line at once
-  const hx = SPEC.hx >= 0 ? SPEC.hx : Math.max(0, Math.min(1, t / span));
+  const hov = pn.hx >= 0;
+  const hx = hov ? pn.hx : Math.max(0, Math.min(1, t / span));
   const hms = hx * span, cx = pxOf(hms);
-  c.strokeStyle = SPEC.hx >= 0 ? 'rgba(255,255,255,.6)' : 'rgba(255,255,255,.85)';
-  c.setLineDash(SPEC.hx >= 0 ? [3, 3] : []);
+  c.strokeStyle = hov ? 'rgba(255,255,255,.6)' : 'rgba(255,255,255,.85)';
+  c.setLineDash(hov ? [3, 3] : []);
   c.lineWidth = 1.5; c.beginPath(); c.moveTo(cx, pad.t); c.lineTo(cx, pad.t + gh); c.stroke();
   c.setLineDash([]);
   const read = runs.map((sl, k) => {
@@ -1522,8 +1569,9 @@ function specBigGraph(t) {
     }
     return { name: sl.row.username, v, col: SPEC_COL[sl.ci] };
   });
-  // the readout, on whichever side of the line it fits
-  const bw = 132, bh2 = 16 + read.length * 14;
+  // the readout is crowding in a small panel, so it waits until you point at one
+  if (!hov) return;
+  const bw = Math.min(132, Math.max(84, gw - 16)), bh2 = 16 + read.length * 14;
   const bx = cx + bw + 12 < w ? cx + 10 : cx - bw - 10, by = pad.t + 6;
   c.fillStyle = 'rgba(8,11,16,.92)'; c.strokeStyle = 'rgba(255,255,255,.14)';
   roundRect2(c, bx, by, bw, bh2, 7); c.fill(); c.stroke();
@@ -1534,7 +1582,7 @@ function specBigGraph(t) {
     const y = by + 22 + i * 14;
     c.fillStyle = r.col; c.fillRect(bx + 8, y - 3, 6, 6);
     c.fillStyle = 'rgba(255,255,255,.8)';
-    c.fillText(r.name.slice(0, 9), bx + 19, y);
+    c.fillText(r.name.slice(0, bw < 110 ? 6 : 9), bx + 19, y);
     c.textAlign = 'right';
     c.fillStyle = '#fff';
     c.fillText(r.v === null ? '–' : (Math.abs(r.v) < 10 ? r.v.toFixed(1) : Math.round(r.v)), bx + bw - 8, y);
@@ -1543,8 +1591,8 @@ function specBigGraph(t) {
 }
 function specFrame() {
   const t = SPEC.t, runs = specFilled();
-  if (SPEC.view === 'graphs') specBigGraph(t);
-  else SPEC.slots.forEach((sl, i) => {
+  SPEC.charts.forEach(pn => specChart(pn, t));
+  SPEC.slots.forEach((sl, i) => {
     if (!sl || !sl.sim) return;
     const tt = Math.min(t, sl.sim.ms);
     const st = specBoard(sl, tt);
@@ -1567,14 +1615,20 @@ function specPlayBtn() {
   if (b) { b.classList.toggle('on', SPEC.playing); b.innerHTML = SPEC.playing ? '\u275a\u275a' : '\u25b6'; }
 }
 function specFilled() { return SPEC.slots.filter(Boolean); }
+// boards and charts share the same four places, so a chart is the size of a run
+function specCount() { return specFilled().length + SPEC.charts.length; }
 function specNextFree() { for (let i = 0; i < SPEC_MAX; i++) if (!SPEC.slots[i]) return i; return -1; }
+// there is no way to ask a browser whether it is a laptop. the two things it will
+// answer are how wide the window is and whether a pointer can hover precisely, and a
+// phone or a plain tablet fails one or the other
+function specDesktop() {
+  if (innerWidth < SPEC_MIN) return false;
+  try { return matchMedia('(pointer: fine)').matches && matchMedia('(hover: hover)').matches; }
+  catch (e) { return true; }
+}
 function specSlotHTML(i) {
   const sl = SPEC.slots[i];
-  if (!sl) {
-    const n = specFilled().length;
-    return '<div class="sslot empty" data-slot="add"><button class="sadd" data-add="1">' +
-      (n ? '➕ add a ' + (n + 1) + nth(n + 1) + ' run' : '🔍 pick a run to watch') + '</button></div>';
-  }
+  if (!sl) return '';
   const r = sl.row, st = sl.stats, col = SPEC_COL[sl.ci];
   const kps = SPEC.show.kps ? '<div class="skps"><i></i><span class="kpsn">0.0</span></div>' : '';
   const strip = SPEC.show.strip ? '<div class="sstrip"><canvas></canvas></div>' : '';
@@ -1598,30 +1652,45 @@ function specSlotHTML(i) {
     strip + graph + stats + '</div>';
 }
 function nth(n) { return n === 2 ? 'nd' : n === 3 ? 'rd' : 'th'; }
+function specChartHTML(k) {
+  const pn = SPEC.charts[k];
+  const met = Object.keys(SPEC_MET).map(m =>
+    '<button class="cmet' + (pn.metric === m ? ' on' : '') + '" data-cmet="' + k + ':' + m + '">' +
+    SPEC_MET[m].label + '</button>').join('');
+  // one switch per loaded run, in that run's own colour, so a line can be taken out
+  // of this chart without being taken off the screen
+  const lines = specFilled().map(sl =>
+    '<button class="cline' + (pn.hide[sl.ci] ? ' off' : '') + '" data-cline="' + k + ':' + sl.ci + '"' +
+    ' style="--sc:' + SPEC_COL[sl.ci] + '" title="' + esc(sl.row.username || '') + '">' +
+    '<i></i>' + esc((sl.row.username || '').slice(0, 7)) + '</button>').join('') ||
+    '<span class="cnone">no runs loaded</span>';
+  return '<div class="sslot schart" data-chart="' + k + '">' +
+    '<div class="shead"><u class="sdot cdot"></u><b>' + SPEC_MET[pn.metric].label + '</b>' +
+    '<span class="sdim">' + SPEC_MET[pn.metric].unit + '</span>' +
+    '<button class="small sx" data-cdrop="' + k + '" title="remove">\u00d7</button></div>' +
+    '<div class="cbody"><canvas class="ccv"></canvas></div>' +
+    '<div class="cfoot"><div class="cmets">' + met + '</div>' +
+    '<div class="clines">' + lines + '</div></div></div>';
+}
+function specSizeChart(pn) {
+  const cv = pn.cv; if (!cv) return;
+  const r = cv.getBoundingClientRect(), d = Math.min(devicePixelRatio || 1, 2);
+  cv.width = Math.round(r.width * d); cv.height = Math.round(r.height * d);
+  pn.ctx = cv.getContext('2d'); pn.ctx.setTransform(d, 0, 0, d, 0, 0);
+  pn.w = r.width; pn.h = r.height;
+}
 function specRender() {
-  const slots = $('specslots'), big = $('specbigwrap');
-  if (!slots || !big) return;
+  const slots = $('specslots');
+  if (!slots) return;
   const runs = specFilled();
   // the scrubber spans the longest run loaded, not a fixed second
   const sc0 = $('specscrub');
   if (sc0) { const e0 = specEnd(); sc0.max = String(e0); sc0.step = String(Math.max(10, Math.round(e0 / 600))); }
-  slots.style.display = SPEC.view === 'graphs' ? 'none' : '';
-  big.style.display = SPEC.view === 'graphs' ? '' : 'none';
-  if (SPEC.view === 'graphs') {
-    const leg = $('speclegend');
-    if (leg) {
-      leg.innerHTML = runs.map(sl => '<span class="lgi" style="--sc:' + SPEC_COL[sl.ci] + '">' +
-        '<i></i>' + esc(sl.row.username) + ' <b>' + sl.row.score + '</b>' +
-        '<em>' + sl.row.mode + 's</em></span>').join('') ||
-        '<span class="lgi empty">nothing loaded yet</span>';
-    }
-    specSizeBig(); specFrame();
-    return;
-  }
-  slots.className = 'n' + Math.max(1, runs.length);
+  slots.className = 'n' + Math.max(1, specCount());
   let html = '';
   SPEC.slots.forEach((s, i) => { if (s) html += specSlotHTML(i); });
-  if (runs.length < SPEC_MAX) html += specSlotHTML(-1);
+  SPEC.charts.forEach((pn, k) => { html += specChartHTML(k); });
+  if (!html) html = '<div class="sslot empty"><button class="sadd" data-add="1">\U0001F50D pick a run to watch</button></div>';
   slots.innerHTML = html;
   SPEC.slots.forEach((sl, i) => {
     if (!sl) return;
@@ -1636,7 +1705,39 @@ function specRender() {
     sl.gv = g2 || null; sl.gctx = g2 ? g2.getContext('2d') : null;
     specSize(sl);
   });
+  SPEC.charts.forEach((pn, k) => {
+    const box = slots.querySelector('[data-chart="' + k + '"]');
+    if (!box) return;
+    pn.cv = box.querySelector('.ccv');
+    specSizeChart(pn);
+    pn.cv.onmousemove = e => {
+      const r = pn.cv.getBoundingClientRect();
+      const l = pn.w < 420 ? 32 : 46;
+      pn.hx = Math.max(0, Math.min(1, (e.clientX - r.left - l) / Math.max(1, r.width - l - 12)));
+      specFrame();
+    };
+    pn.cv.onmouseleave = () => { pn.hx = -1; specFrame(); };
+    pn.cv.onclick = () => {
+      if (pn.hx < 0) return;
+      SPEC.t = pn.hx * specEnd(); SPEC.playing = false; specPlayBtn(); specFrame();
+    };
+  });
   slots.querySelectorAll('[data-add]').forEach(b => b.onclick = () => specPick(specNextFree()));
+  slots.querySelectorAll('[data-cmet]').forEach(b => b.onclick = () => {
+    const [k, m] = b.dataset.cmet.split(':');
+    SPEC.charts[+k].metric = m; SPEC.charts[+k].hx = -1;
+    specRender();
+  });
+  slots.querySelectorAll('[data-cline]').forEach(b => b.onclick = () => {
+    const [k, ci] = b.dataset.cline.split(':');
+    const pn = SPEC.charts[+k];
+    pn.hide[+ci] = !pn.hide[+ci];
+    specRender();
+  });
+  slots.querySelectorAll('[data-cdrop]').forEach(b => b.onclick = () => {
+    SPEC.charts.splice(+b.dataset.cdrop, 1);
+    specRender(); specTools();
+  });
   slots.querySelectorAll('[data-drop]').forEach(b => b.onclick = () => {
     SPEC.slots[+b.dataset.drop] = null;
     const f = specFilled();
@@ -1646,45 +1747,33 @@ function specRender() {
   });
   specFrame();
 }
-function specSizeBig() {
-  const cv = $('specbig');
-  if (!cv) return;
-  const r = cv.getBoundingClientRect(), d = Math.min(devicePixelRatio || 1, 2);
-  cv.width = Math.round(r.width * d); cv.height = Math.round(r.height * d);
-  SPEC.bctx = cv.getContext('2d');
-  SPEC.bctx.setTransform(d, 0, 0, d, 0, 0);
-  SPEC.bw = r.width; SPEC.bh = r.height;
-}
 function specTools() {
   const t = $('spectools');
   if (!t) return;
-  const n = specFilled().length;
+  const room = specCount() < SPEC_MAX;
   const chip = (k, on, label) => '<button class="schip' + (on ? ' on' : '') + '" data-tog="' + k + '">' + label + '</button>';
-  const view = (k, label) => '<button class="schip vchip' + (SPEC.view === k ? ' on' : '') + '" data-view="' + k + '">' + label + '</button>';
-  const panels = SPEC.view === 'graphs'
-    ? Object.keys(SPEC_MET).map(m =>
-        '<button class="schip mchip' + (SPEC.metric === m ? ' on' : '') + '" data-met="' + m + '">' +
-        SPEC_MET[m].label + '</button>').join('')
-    : chip('kps', SPEC.show.kps, '🔥 keys/s') +
-      chip('strip', SPEC.show.strip, '☰ input') +
-      chip('graph', SPEC.show.graph, '📈 pace') +
-      chip('stats', SPEC.show.stats, '📊 stats');
-  t.innerHTML = '<span class="vgroup">' + view('boards', '▦ boards') + view('graphs', '📉 charts') + '</span>' +
-    '<span class="sdiv"></span>' + panels + '<span class="sgap"></span>' +
-    (n < SPEC_MAX ? '<button class="schip addchip" id="specadd">➕ compare a' + (n ? 'nother' : '') + ' run</button>' : '');
+  t.innerHTML = chip('kps', SPEC.show.kps, '\U0001F525 keys/s') +
+    chip('strip', SPEC.show.strip, '\u2630 input') +
+    chip('graph', SPEC.show.graph, '\U0001F4C8 pace') +
+    chip('stats', SPEC.show.stats, '\U0001F4CA stats') +
+    '<span class="sgap"></span>' +
+    (room ? '<button class="schip addchip" id="specadd">\u2795 add a run</button>' +
+            '<button class="schip addchip addc" id="specaddc">\U0001F4C9 add a chart</button>' : '');
   t.querySelectorAll('[data-tog]').forEach(b => b.onclick = () => {
     SPEC.show[b.dataset.tog] = !SPEC.show[b.dataset.tog];
     specTools(); specRender();
   });
-  t.querySelectorAll('[data-view]').forEach(b => b.onclick = () => {
-    SPEC.view = b.dataset.view; SPEC.hx = -1;
-    specTools(); specRender();
-  });
-  t.querySelectorAll('[data-met]').forEach(b => b.onclick = () => {
-    SPEC.metric = b.dataset.met; specTools(); specFrame();
-  });
   const add = $('specadd');
   if (add) add.onclick = () => specPick(specNextFree());
+  const addc = $('specaddc');
+  if (addc) addc.onclick = () => {
+    // a new chart starts on a measure none of the others is showing, so adding a
+    // second one tells you something new before you have touched anything
+    const used = SPEC.charts.map(p2 => p2.metric);
+    const free = Object.keys(SPEC_MET).filter(m => used.indexOf(m) < 0);
+    SPEC.charts.push({ metric: free[0] || 'pace', hide: {}, hx: -1, cv: null, ctx: null, w: 0, h: 0 });
+    specTools(); specRender();
+  };
   const sc = $('specscrub');
   if (sc) sc.max = String(Math.max(1, specEnd()));
 }
@@ -1895,9 +1984,30 @@ async function specLoad(i, rid, name) {
   specRender(); specTools(); specPlayBtn();
   return true;
 }
+// a traced run exists only in this tab, so analyse takes the recording itself
+function specLoadLocal(i, rp, name, score) {
+  const sim = specSim(rp);
+  SPEC.slots[i] = {
+    row: { username: name, score: score, mode: rp.d, misses: sim.misses, made: null },
+    sim, stats: specStats(sim), curve: specCurve(sim), scurve: specScoreCurve(sim), peak: 0, ci: i
+  };
+  const sorted = SPEC.slots[i].curve.slice().sort((a, b) => a - b);
+  SPEC.slots[i].peak = Math.max(4, Math.ceil(sorted[Math.floor(sorted.length * 0.97)] || 0));
+  SPEC.t = 0; SPEC.playing = false;
+  specRender(); specTools(); specPlayBtn();
+  return true;
+}
+// yours beside theirs, in that order, straight off the trace result screen
+async function specOpenPair(rid, rp, name, score) {
+  if (!specDesktop()) return;
+  if (!SPEC.on) spectateScreen();
+  SPEC.slots = [null, null, null, null]; SPEC.charts = [];
+  specLoadLocal(0, rp, name, score);
+  await specLoad(1, rid, '');
+}
 // the way in from anywhere else: a replay strip, your own history, a leaderboard mark
 function specOpen(rid, slot) {
-  if (innerWidth < SPEC_MIN) return;
+  if (!specDesktop()) return;
   if (!SPEC.on) spectateScreen();
   const i = slot === undefined ? specNextFree() : slot;
   if (i >= 0) specLoad(i, rid, '');
@@ -1915,7 +2025,7 @@ async function loadMyGames() {
     return;
   }
   rows.sort((a, b) => Date.parse(b.made) - Date.parse(a.made));
-  const wide = innerWidth >= SPEC_MIN;
+  const wide = specDesktop();
   box.innerHTML = '<h4>YOUR GAMES</h4>' +
     '<div class="empty">the number is what you type into Analyse to pull a game up</div>' +
     '<div class="mgl">' + rows.slice(0, 20).map(x =>
@@ -1933,7 +2043,7 @@ async function loadMyGames() {
 }
 function spectateScreen() {
   // the button is not offered on a narrow screen, but a resize could still land here
-  if (innerWidth < SPEC_MIN) return;
+  if (!specDesktop()) return;
   MP.leave(); running = false; REPLAY = false;
   musicStop(0.4);
   SPEC.on = true; SPEC.t = 0; SPEC.playing = false; SPEC.last = 0;
@@ -1945,8 +2055,7 @@ function spectateScreen() {
   box.innerHTML = '<div id="spectop"><h2>\uD83D\uDCCA ANALYSE</h2><div id="spectools"></div>' +
     '<button class="schip sclose" id="bk"><kbd>Esc</kbd> close</button></div>' +
     '<div id="specslots" class="n1"></div>' +
-    '<div id="specbigwrap" style="display:none"><div id="speclegend"></div>' +
-    '<canvas id="specbig"></canvas></div>' +
+
     '<div id="spectrans">' +
     '<button id="specplay" class="sgo">\u25b6</button>' +
     '<div class="srates">' + [0.25, 0.5, 1, 2].map(r =>
@@ -1968,16 +2077,6 @@ function spectateScreen() {
   });
   const sc = $('specscrub');
   sc.oninput = () => { SPEC.t = +sc.value; SPEC.playing = false; specPlayBtn(); specFrame(); };
-  const bg = $('specbig');
-  bg.onmousemove = e => {
-    const r = bg.getBoundingClientRect();
-    SPEC.hx = Math.max(0, Math.min(1, (e.clientX - r.left - 46) / Math.max(1, r.width - 60)));
-  };
-  bg.onmouseleave = () => { SPEC.hx = -1; };
-  bg.onclick = () => {
-    if (SPEC.hx < 0) return;
-    SPEC.t = SPEC.hx * specEnd(); SPEC.playing = false; specPlayBtn(); specFrame();
-  };
   specTools(); specRender(); specPlayBtn();
   addEventListener('resize', specResize);
   cancelAnimationFrame(SPEC.raf);
@@ -1996,12 +2095,16 @@ function specLoop(now) {
   SPEC.last = now;
   SPEC.raf = requestAnimationFrame(specLoop);
 }
-function specResize() { SPEC.slots.forEach(s => { if (s && s.cv) specSize(s); }); specSizeBig(); specFrame(); }
+function specResize() {
+  SPEC.slots.forEach(s => { if (s && s.cv) specSize(s); });
+  SPEC.charts.forEach(pn => specSizeChart(pn));
+  specFrame();
+}
 function specStop() {
   SPEC.on = false; SPEC.playing = false;
   cancelAnimationFrame(SPEC.raf); SPEC.raf = 0;
   removeEventListener('resize', specResize);
-  SPEC.slots = [null, null, null, null];
+  SPEC.slots = [null, null, null, null]; SPEC.charts = [];
   const box = $('specfull'); if (box) box.remove();
 }
 
@@ -2009,13 +2112,16 @@ function specStop() {
 // the ghost does not go on the board. three lanes with two sets of highlights is a
 // worse game, not a harder one, so their run shows up as a score and a gap above the
 // field, where the duel bar already lives and your eyes already go between tiles
-const TRACE = { on: false, sim: null, who: '', mode: 20, their: 0, raf: 0, prev: 0, rid: 0, sq: 0, last: -1 };
+const TRACE = { on: false, sim: null, who: '', mode: 20, their: 0, raf: 0, prev: 0, rid: 0, sq: 0, last: -1, mine: null };
 
 function traceScreen(msgTxt) {
+  if (!specDesktop()) return home();
   TRACE.on = false;
   show('<h2>👣 Trace a run</h2>' +
     '<p>Pick a run and you play the <b>same tiles</b> they did, same seed, same clock.' +
     ' Their score climbs beside yours while you go.</p>' +
+    '<p class="trnote">A trace does not go on the leaderboard, because you already know' +
+    ' the seed. When it ends you can analyse the two runs side by side.</p>' +
     (msgTxt ? '<p class="warn">' + esc(msgTxt) + '</p>' : '') +
     '<div class="trsearch"><input id="trq" placeholder="a name, or a game number like 773" autocomplete="off" spellcheck="false"></div>' +
     '<div id="trres"><div class="empty">loading the board…</div></div>' +
@@ -2149,29 +2255,31 @@ function traceBar(theirs, mine) {
 }
 
 function traceEnd(mine) {
+  // grabbed first: this is the only copy of the run you just played, since a trace
+  // writes no row
+  TRACE.mine = rec && rec.p && rec.p.length ? rec : null;
   TRACE.on = false; cancelAnimationFrame(TRACE.raf); TRACE.raf = 0;
   const b = $('mpbar'); b.style.display = 'none'; b.className = '';
   const theirs = TRACE.their, won = mine > theirs, tie = mine === theirs;
-  const who = TRACE.who, rid = TRACE.rid, mode = TRACE.mode;
-  show('<h2>' + (won ? '🏆 you beat ' + esc(who) : tie ? '🤝 dead level' : '👣 ' + esc(who) + ' holds') + '</h2>' +
+  const who = TRACE.who, rid = TRACE.rid, mineRp = TRACE.mine;
+  show('<h2>' + (won ? '\uD83C\uDFC6 you beat ' + esc(who) : tie ? '\uD83E\uDD1D dead level' : '\uD83D\uDC63 ' + esc(who) + ' holds') + '</h2>' +
     '<div class="trend"><div class="tre' + (won ? ' win' : '') + '"><b>' + mine + '</b><span>you</span></div>' +
     '<div class="trv">vs</div>' +
     '<div class="tre' + (!won && !tie ? ' win' : '') + '"><b>' + theirs + '</b><span>' + esc(who) + '</span></div></div>' +
     '<p>' + (won ? 'Same tiles, same clock, and you got ' + (mine - theirs) + ' more.'
       : tie ? 'Same tiles, same clock, same score.'
-      : 'Same tiles, same clock, ' + (theirs - mine) + ' behind. The run is on the board if you want to see where it went.') + '</p>' +
-    '<div class="row"><button class="primary" id="tragain">↻ race it again</button>' +
-    '<button class="ghost" id="trwat">📺 watch theirs</button></div>' +
+      : 'Same tiles, same clock, ' + (theirs - mine) + ' behind.') +
+    '<br><span class="trnote">You knew the seed, so this one does not go on the board.</span></p>' +
     '<div class="row">' +
-    (innerWidth >= SPEC_MIN ? '<button class="ghost" id="tran">📊 analyse both</button>' : '') +
-    '<button class="ghost" id="trpick">👣 another run</button></div>' +
-    '<div class="row"><button class="small" id="bk">← home</button></div>', true);
-  $('bk').onclick = () => { setMode(TRACE.prev); home(); };
+    (specDesktop() && mineRp ? '<button class="primary" id="tran">\uD83D\uDCCA analyse the two runs</button>' : '') +
+    '<button class="ghost" id="tragain">\u21BB race it again</button></div>' +
+    '<div class="row"><button class="ghost" id="trpick">\uD83D\uDC63 another run</button>' +
+    '<button class="ghost" id="trout">\u2190 exit</button></div>', true);
+  $('trout').onclick = () => { setMode(TRACE.prev); home(); };
   $('tragain').onclick = () => traceStart(rid, who);
-  $('trwat').onclick = () => watchReplay(rid, () => traceEnd(mine));
   $('trpick').onclick = () => { setMode(TRACE.prev); traceScreen(); };
   const an = $('tran');
-  if (an) an.onclick = () => { setMode(TRACE.prev); specOpen(rid); };
+  if (an) an.onclick = () => { setMode(TRACE.prev); specOpenPair(rid, mineRp, me ? me.username : 'you', mine); };
 }
 
 function traceStop() {
@@ -2991,8 +3099,8 @@ function home() {
     // on hover as well as on click
     '<div class="row"><button class="primary" id="go">Start</button><button class="ghost' + lk + '"' + lkt + ' id="mp">\ud83c\udfdf\uFE0F Join / create a lobby</button></div>' +
     '<div class="row"><button class="ghost" id="tut">\u2753 How to play</button>' +
-      '<button class="ghost traceb" id="trace">\uD83D\uDC63 Trace a run</button>' +
-      (innerWidth >= SPEC_MIN ? '<button class="ghost specb" id="spec">\uD83D\uDCCA Analyse a run</button>' : '') + '</div>' +
+      (specDesktop() ? '<button class="ghost traceb" id="trace">\uD83D\uDC63 Trace a run</button>' : '') +
+      (specDesktop() ? '<button class="ghost specb" id="spec">\uD83D\uDCCA Analyse a run</button>' : '') + '</div>' +
     '<div class="row"><button class="ghost' + lk + '"' + lkt + ' id="duel">\ud83e\udd4a 1v1</button><button class="ghost' + lk + '"' + lkt + ' id="duel2">\u2694\uFE0F 2v2</button></div>' +
     '<div class="row"><button class="ghost" id="sett">\u2699\uFE0F Settings</button><button class="ghost' + lk + '"' + lkt + ' id="frs">\uD83D\uDC65 Friends' +
       (!guest && reqs.filter(r => r.direction === 'in').length ? '<span class="alert">!</span>' : '') + '</button></div>' +
@@ -3007,7 +3115,7 @@ function home() {
   $('go').onclick = () => startRun();
   $('tut').onclick = () => TUT.start();
   const spb = $('spec'); if (spb) spb.onclick = () => spectateScreen();
-  $('trace').onclick = () => traceScreen();
+  const trb = $('trace'); if (trb) trb.onclick = () => traceScreen();
   $('mp').onclick = () => guest ? wantAccount('Lobbies need an account \u2014 the other players need someone to play against.') : MP.menu();
   $('duel').onclick = () => guest ? wantAccount('1v1 needs an account so your opponent knows who they beat.') : MP.duel(1);
   $('duel2').onclick = () => guest ? wantAccount('2v2 needs an account so your team knows who you are.') : MP.duel(2);
