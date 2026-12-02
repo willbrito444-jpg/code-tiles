@@ -1203,6 +1203,373 @@ function rpStop() {
   const b = rpBack || home; rpBack = null; b();
 }
 
+/* ---------- spectate ---------- */
+// a run re-simulated rather than replayed. the tiles come back from the seed and the
+// presses from the recording, so every hit and every miss is recoverable without the
+// game engine running at all. every panel below is a different view of this one array,
+// which is also why two runs can be on screen at once when the engine has one board.
+const SPEC = { on: false, slots: [null, null], t: 0, playing: false, rate: 1, raf: 0, last: 0,
+  show: { kps: true, strip: true, stats: true }, pick: -1, sq: 0 };
+const SPEC_WIN = 1000;        // the window the keys-per-second meter looks back over
+const SPEC_TOP = 12;          // what counts as the top of that meter
+function specSim(rp) {
+  const seed = (rp.s || 0) >>> 0, dur = rp.d || 20, p = rp.p || [];
+  const rnd = mulberry32(seed), frz = (FREEZE_BY_MODE[dur] || 1) * 1000;
+  // every tile the run could ever have reached, in the order the seed made them
+  const lanes = []; let prev = -1;
+  const gen = n => {
+    while (lanes.length < n) {
+      let l; do { l = Math.floor(rnd() * LANES); } while (l === prev && rnd() < .6);
+      prev = l; lanes.push(l);
+    }
+  };
+  gen(24);
+  const ev = []; let score = 0, misses = 0, cold = -1, off = 0, lt = 0;
+  for (let i = 0; i + 1 < p.length; i += 2) {
+    const t = p[i], lane = p[i + 1];
+    off = Math.max(0, off - SLIDE_SPEED * (t - lt) / 1000); lt = t;
+    // the recorder never saw a key pressed while frozen, but an old run might carry one
+    if (t < cold) { ev.push({ t, lane, k: 'c', s: score, o: off }); continue; }
+    if (lanes[score] === lane) {
+      score++; gen(24 + score + 2); off += TILE_H;
+      ev.push({ t, lane, k: 'h', s: score, o: off });
+    } else {
+      misses++; cold = t + frz;
+      ev.push({ t, lane, k: 'm', s: score, o: off, u: cold });
+    }
+  }
+  return { dur, ms: dur * 1000, lanes, ev, score, misses };
+}
+// where the board stood at a given millisecond
+function specAt(sim, t) {
+  const ev = sim.ev;
+  let i = -1, lo = 0, hi = ev.length - 1;
+  while (lo <= hi) { const m = (lo + hi) >> 1; if (ev[m].t <= t) { i = m; lo = m + 1; } else hi = m - 1; }
+  if (i < 0) return { s: 0, o: 0, frz: 0, wrong: -1 };
+  const e = ev[i], o = Math.max(0, e.o - SLIDE_SPEED * (t - e.t) / 1000);
+  const frz = e.k === 'm' && t < e.u ? (e.u - t) / 1000 : 0;
+  return { s: e.s, o, frz, wrong: frz > 0 ? e.lane : -1 };
+}
+function specKps(sim, t) {
+  let n = 0;
+  for (let i = sim.ev.length - 1; i >= 0; i--) {
+    const e = sim.ev[i];
+    if (e.t > t) continue;
+    if (e.t < t - SPEC_WIN) break;
+    if (e.k === 'h') n++;
+  }
+  return n * 1000 / SPEC_WIN;
+}
+function specStats(sim) {
+  const hits = sim.ev.filter(e => e.k === 'h'), gaps = [];
+  for (let i = 1; i < hits.length; i++) gaps.push(hits[i].t - hits[i - 1].t);
+  const mean = gaps.length ? gaps.reduce((a, b) => a + b, 0) / gaps.length : 0;
+  const sd = gaps.length ? Math.sqrt(gaps.reduce((a, b) => a + (b - mean) * (b - mean), 0) / gaps.length) : 0;
+  // the best single second anywhere in the run, which is the number people brag about
+  let peak = 0;
+  for (let i = 0; i < hits.length; i++) {
+    let n = 0;
+    for (let j = i; j < hits.length && hits[j].t - hits[i].t < 1000; j++) n++;
+    if (n > peak) peak = n;
+  }
+  let streak = 0, cur = 0;
+  sim.ev.forEach(e => { if (e.k === 'h') { cur++; if (cur > streak) streak = cur; } else if (e.k === 'm') cur = 0; });
+  // per lane: how long they took to arrive at a tile in that lane. a slow lane is a
+  // weak finger, and it is the one thing here you can go and practise directly
+  const lane = [];
+  for (let l = 0; l < LANES; l++) {
+    const g = [];
+    for (let i = 1; i < hits.length; i++) if (hits[i].lane === l) g.push(hits[i].t - hits[i - 1].t);
+    lane.push(g.length ? g.reduce((a, b) => a + b, 0) / g.length : 0);
+  }
+  return { mean, sd, peak, streak, lane };
+}
+function specEnd() { return SPEC.slots.reduce((m, s) => s && s.sim ? Math.max(m, s.sim.ms) : m, 0); }
+/* ---- the board, drawn small ---- */
+function specSize(sl) {
+  const cv = sl.cv, r = cv.getBoundingClientRect();
+  const d = Math.min(devicePixelRatio || 1, 2);
+  cv.width = Math.round(r.width * d); cv.height = Math.round(r.height * d);
+  sl.ctx.setTransform(d, 0, 0, d, 0, 0); sl.w = r.width; sl.h = r.height;
+  const sc = sl.sv; if (sc) {
+    const r2 = sc.getBoundingClientRect();
+    sc.width = Math.round(r2.width * d); sc.height = Math.round(r2.height * d);
+    sl.sctx.setTransform(d, 0, 0, d, 0, 0); sl.sw = r2.width; sl.sh = r2.height;
+  }
+}
+function specBoard(sl, t) {
+  const c = sl.ctx, w = sl.w, h = sl.h;
+  if (!w || !h) return;
+  const st = specAt(sl.sim, t), lw = w / LANES, th = Math.round(h / 4.6), lx = l => l * lw;
+  c.clearRect(0, 0, w, h);
+  for (let l = 0; l < LANES; l++) {
+    c.fillStyle = l % 2 ? 'rgba(255,255,255,.015)' : 'rgba(255,255,255,0)'; c.fillRect(lx(l), 0, lw, h);
+    c.strokeStyle = 'rgba(255,255,255,.06)'; c.beginPath(); c.moveTo(lx(l), 0); c.lineTo(lx(l), h); c.stroke();
+  }
+  c.textAlign = 'center'; c.textBaseline = 'middle';
+  const baseY = h * .66 - th / 2;
+  c.fillStyle = 'rgba(255,255,255,.05)'; c.fillRect(0, baseY - 3, w, th + 2);
+  const scale = th / TILE_H;
+  for (let i = 0; i < 14; i++) {
+    const lane = sl.sim.lanes[st.s + i];
+    if (lane === undefined) break;
+    const y = baseY - i * th - st.o * scale;
+    if (y + th < 0) break;
+    const x = lx(lane) + 3, tw = lw - 6, col = COL[lane];
+    c.globalAlpha = i === 0 ? 1 : Math.max(.3, 1 - i * .13);
+    const g = c.createLinearGradient(0, y, 0, y + th); g.addColorStop(0, col); g.addColorStop(1, col + '99');
+    c.fillStyle = g; roundRect2(c, x, y, tw, th - 5, 7); c.fill();
+    c.fillStyle = 'rgba(0,0,0,.55)'; c.font = '800 ' + Math.round(th * .42) + "px 'JetBrains Mono',ui-monospace,monospace";
+    if (GMONO) c.filter = MONO;
+    c.fillText(GLYPH[lane], x + tw / 2, y + th / 2 - 2);
+    if (GMONO) c.filter = 'none';
+    if (i === 0 && st.frz <= 0) { c.strokeStyle = '#fff'; c.lineWidth = 2; roundRect2(c, x, y, tw, th - 5, 7); c.stroke(); c.lineWidth = 1; }
+    c.globalAlpha = 1;
+  }
+  if (st.frz > 0) {
+    c.fillStyle = 'rgba(170,220,255,.22)'; c.fillRect(0, 0, w, h);
+    c.fillStyle = '#bfe8ff'; c.font = "800 13px 'JetBrains Mono',ui-monospace,monospace";
+    c.fillText('FROZEN', w / 2, h * .36);
+    c.font = "800 30px 'JetBrains Mono',ui-monospace,monospace"; c.fillText(st.frz.toFixed(1), w / 2, h * .48);
+  }
+  return st;
+}
+function roundRect2(c, x, y, w, h, r) {
+  c.beginPath(); c.moveTo(x + r, y);
+  c.arcTo(x + w, y, x + w, y + h, r); c.arcTo(x + w, y + h, x, y + h, r);
+  c.arcTo(x, y + h, x, y, r); c.arcTo(x, y, x + w, y, r); c.closePath();
+}
+/* ---- the strip of every key they pressed, laid out along the run ---- */
+function specStrip(sl, t) {
+  const c = sl.sctx, w = sl.sw, h = sl.sh;
+  if (!c || !w || !h) return;
+  c.clearRect(0, 0, w, h);
+  c.fillStyle = 'rgba(255,255,255,.04)'; c.fillRect(0, 0, w, h);
+  // a mark every second, so the eye has something to measure the gaps against
+  c.fillStyle = 'rgba(255,255,255,.1)';
+  for (let s = 1; s * 1000 < sl.sim.ms; s++) c.fillRect(Math.round(s * 1000 / sl.sim.ms * w), 0, 1, h);
+  sl.sim.ev.forEach(e => {
+    const x = e.t / sl.sim.ms * w;
+    if (e.k === 'm') { c.fillStyle = '#ff5c6c'; c.fillRect(x - 1, 0, 3, h); }
+    else { c.fillStyle = COL[e.lane]; c.fillRect(x, h * (e.lane / LANES) + 1, 2, h / LANES - 2); }
+  });
+  const px = Math.max(0, Math.min(1, t / sl.sim.ms)) * w;
+  c.fillStyle = 'rgba(255,255,255,.9)'; c.fillRect(px - 1, 0, 2, h);
+}
+/* ---- the toolkit, the slots, and the bar that drives them ---- */
+function specFrame() {
+  const t = SPEC.t;
+  SPEC.slots.forEach((sl, i) => {
+    if (!sl || !sl.sim) return;
+    const tt = Math.min(t, sl.sim.ms);
+    const st = specBoard(sl, tt);
+    if (SPEC.show.strip) specStrip(sl, tt);
+    if (SPEC.show.kps && sl.fire) {
+      const k = specKps(sl.sim, tt), pc = Math.max(0, Math.min(1, k / SPEC_TOP));
+      sl.fire.style.height = (pc * 100).toFixed(1) + '%';
+      if (sl.kpsn) sl.kpsn.textContent = k.toFixed(1);
+    }
+    if (sl.live) sl.live.textContent = st ? st.s : 0;
+  });
+  const cl = $('specclk');
+  if (cl) cl.textContent = (SPEC.t / 1000).toFixed(2) + 's';
+  const sc = $('specscrub');
+  if (sc && document.activeElement !== sc) sc.value = String(Math.round(SPEC.t));
+}
+function specLoop(now) {
+  if (!SPEC.on) return;
+  const dt = SPEC.last ? Math.min(now - SPEC.last, 120) : 0;
+  SPEC.last = now;
+  if (SPEC.playing) {
+    SPEC.t += dt * SPEC.rate;
+    if (SPEC.t >= specEnd()) { SPEC.t = specEnd(); SPEC.playing = false; specPlayBtn(); }
+  }
+  specFrame();
+  SPEC.raf = requestAnimationFrame(specLoop);
+}
+function specPlayBtn() {
+  const b = $('specplay');
+  if (b) { b.classList.toggle('on', SPEC.playing); b.innerHTML = SPEC.playing ? '❚❚' : '▶'; }
+}
+function specSlotHTML(i) {
+  const sl = SPEC.slots[i];
+  if (!sl) {
+    return '<div class="sslot empty"><button class="sadd" data-add="' + i + '">' +
+      (i === 0 ? '🔍 pick a run to watch' : '➕ add a run to compare') + '</button></div>';
+  }
+  const r = sl.row, st = sl.stats;
+  const kps = SPEC.show.kps
+    ? '<div class="skps"><i></i><span class="kpsn">0.0</span></div>' : '';
+  const strip = SPEC.show.strip ? '<div class="sstrip"><canvas></canvas></div>' : '';
+  const stats = SPEC.show.stats
+    ? '<div class="sstats">' +
+      '<div><span>peak</span><b>' + st.peak + '</b><i>keys/s</i></div>' +
+      '<div><span>gap</span><b>' + Math.round(st.mean) + '</b><i>ms avg</i></div>' +
+      '<div><span>steady</span><b>' + Math.round(st.sd) + '</b><i>ms swing</i></div>' +
+      '<div><span>streak</span><b>' + st.streak + '</b><i>clean</i></div>' +
+      '<div class="slanes"><span>lanes</span>' + st.lane.map((v, l) =>
+        '<i style="background:' + COL[l] + '" title="' + Math.round(v) + 'ms">' +
+        (v ? Math.round(v) : '–') + '</i>').join('') + '</div>' +
+      '</div>' : '';
+  return '<div class="sslot">' +
+    '<div class="shead"><b>' + esc(r.username || '') + '</b>' +
+    '<span class="ssc"><u class="live">0</u> / ' + r.score + '</span>' +
+    '<span class="sdim">' + r.mode + 's · ' + (r.misses | 0) + ' missed</span>' +
+    '<button class="small sx" data-drop="' + i + '" title="remove">×</button></div>' +
+    '<div class="sbody">' + kps + '<canvas class="scv"></canvas></div>' +
+    strip + stats + '</div>';
+}
+function specRender() {
+  const wrap = $('specslots');
+  if (!wrap) return;
+  wrap.className = SPEC.slots[1] ? 'two' : 'one';
+  wrap.innerHTML = SPEC.slots.map((s, i) => specSlotHTML(i)).join('');
+  SPEC.slots.forEach((sl, i) => {
+    if (!sl) return;
+    const box = wrap.children[i];
+    sl.cv = box.querySelector('.scv'); sl.ctx = sl.cv.getContext('2d');
+    sl.fire = box.querySelector('.skps i'); sl.kpsn = box.querySelector('.kpsn');
+    sl.live = box.querySelector('.live');
+    const s2 = box.querySelector('.sstrip canvas');
+    sl.sv = s2 || null; sl.sctx = s2 ? s2.getContext('2d') : null;
+    specSize(sl);
+  });
+  wrap.querySelectorAll('[data-add]').forEach(b => b.onclick = () => specPick(+b.dataset.add));
+  wrap.querySelectorAll('[data-drop]').forEach(b => b.onclick = () => {
+    SPEC.slots[+b.dataset.drop] = null;
+    if (!SPEC.slots[0] && SPEC.slots[1]) { SPEC.slots[0] = SPEC.slots[1]; SPEC.slots[1] = null; }
+    specRender(); specTools();
+  });
+  specFrame();
+}
+function specTools() {
+  const t = $('spectools');
+  if (!t) return;
+  const chip = (k, on, label) => '<button class="schip' + (on ? ' on' : '') + '" data-tog="' + k + '">' + label + '</button>';
+  t.innerHTML = chip('kps', SPEC.show.kps, '🔥 keys/s') +
+    chip('strip', SPEC.show.strip, '☰ input') +
+    chip('stats', SPEC.show.stats, '📊 stats') +
+    '<span class="sgap"></span>' +
+    '<button class="schip" id="specadd">' + (SPEC.slots[1] ? '🔄 swap sides' : '➕ compare') + '</button>';
+  t.querySelectorAll('[data-tog]').forEach(b => b.onclick = () => {
+    SPEC.show[b.dataset.tog] = !SPEC.show[b.dataset.tog];
+    specTools(); specRender();
+  });
+  $('specadd').onclick = () => {
+    if (SPEC.slots[1]) { const a = SPEC.slots[0]; SPEC.slots[0] = SPEC.slots[1]; SPEC.slots[1] = a; specRender(); }
+    else specPick(1);
+  };
+  const sc = $('specscrub');
+  if (sc) sc.max = String(Math.max(1, specEnd()));
+}
+// the picker: a name, then that player's runs. it is the only way into a slot, so it
+// is also where a run arrives from the leaderboard
+function specPick(i) {
+  SPEC.pick = i;
+  const ov = document.createElement('div');
+  ov.id = 'specpick';
+  ov.innerHTML = '<div class="spbox"><h4>WHOSE RUN?</h4>' +
+    '<input id="spq" class="uc" maxlength="16" placeholder="SEARCH A USERNAME" autocomplete="off" spellcheck="false">' +
+    '<div id="spres"><div class="empty">type a name</div></div>' +
+    '<button class="ghost" id="spcan">Cancel</button></div>';
+  ov.onclick = e => { if (e.target === ov) ov.remove(); };
+  field.appendChild(ov);
+  $('spcan').onclick = () => ov.remove();
+  const q = $('spq');
+  q.focus();
+  let tmr = 0;
+  q.oninput = () => {
+    clearTimeout(tmr);
+    const v = q.value.trim();
+    if (!v) { $('spres').innerHTML = '<div class="empty">type a name</div>'; return; }
+    tmr = setTimeout(async () => {
+      const mine = ++SPEC.sq;
+      const r = await rpc('search_all', { q: v }).catch(() => null);
+      if (mine !== SPEC.sq || !$('spres')) return;
+      const rows = r && r.ok ? await r.json() : [];
+      $('spres').innerHTML = rows.length
+        ? rows.map(p => '<button class="spp" data-pid="' + p.id + '" data-pn="' + esc(p.username) + '">' + esc(p.username) + '</button>').join('')
+        : '<div class="empty">nobody by that name</div>';
+      document.querySelectorAll('[data-pid]').forEach(b => b.onclick = () => specRuns(b.dataset.pid, b.dataset.pn));
+    }, 220);
+  };
+}
+async function specRuns(id, name) {
+  const box = $('spres');
+  if (!box) return;
+  box.innerHTML = '<div class="waiting">loading…</div>';
+  const r = await rpc('player_runs', { p_id: id }).catch(() => null);
+  const rows = r && r.ok ? await r.json() : [];
+  if (!$('spres')) return;
+  if (!rows.length) { box.innerHTML = '<div class="empty">' + esc(name) + ' has no recorded runs</div>'; return; }
+  box.innerHTML = '<div class="spruns">' + rows.map(x =>
+    '<button class="sprun" data-rid="' + x.id + '"><b>' + x.score + '</b>' +
+    '<span>' + x.mode + 's</span><i>' + (x.misses | 0) + ' missed</i>' +
+    '<u>' + fmtJoined(x.made) + '</u></button>').join('') + '</div>';
+  document.querySelectorAll('[data-rid]').forEach(b => b.onclick = async () => {
+    b.disabled = true;
+    const ok = await specLoad(SPEC.pick, b.dataset.rid, name);
+    const ov = $('specpick');
+    if (ok && ov) ov.remove();
+    else if (!ok) b.disabled = false;
+  });
+}
+async function specLoad(i, rid, name) {
+  const r = await rpc('get_replay', { p_id: +rid }).catch(() => null);
+  const rows = r && r.ok ? await r.json() : [];
+  const row = rows[0];
+  if (!row || !row.replay || !row.replay.p || !row.replay.p.length) return false;
+  const sim = specSim(row.replay);
+  SPEC.slots[i] = {
+    row: { username: row.username || name, score: row.score, mode: row.mode, misses: sim.misses, made: row.created_at },
+    sim, stats: specStats(sim)
+  };
+  SPEC.t = 0; SPEC.playing = false;
+  specRender(); specTools(); specPlayBtn();
+  return true;
+}
+function spectateScreen() {
+  MP.leave(); running = false; REPLAY = false;
+  musicStop(0.4);
+  SPEC.on = true; SPEC.t = 0; SPEC.playing = false; SPEC.last = 0;
+  show('<div id="specwrap">' +
+    '<div id="spectop"><h2>📡 SPECTATE</h2><div id="spectools"></div></div>' +
+    '<div id="specslots" class="one"></div>' +
+    '<div id="spectrans">' +
+    '<button id="specplay" class="sgo">▶</button>' +
+    '<div class="srates">' + [0.25, 0.5, 1, 2].map(r =>
+      '<button class="srate' + (r === 1 ? ' on' : '') + '" data-r="' + r + '">' + r + '×</button>').join('') + '</div>' +
+    '<input type="range" id="specscrub" min="0" max="1000" value="0" step="10">' +
+    '<span id="specclk">0.00s</span>' +
+    '</div>' +
+    '<div class="row"><button class="ghost" id="bk">Back</button></div>' +
+    '</div>', true);
+  $('bk').onclick = () => { specStop(); home(); };
+  $('specplay').onclick = () => {
+    if (!SPEC.slots[0]) return specPick(0);
+    if (SPEC.t >= specEnd()) SPEC.t = 0;
+    SPEC.playing = !SPEC.playing; specPlayBtn();
+  };
+  document.querySelectorAll('[data-r]').forEach(b => b.onclick = () => {
+    SPEC.rate = +b.dataset.r;
+    document.querySelectorAll('[data-r]').forEach(x => x.classList.toggle('on', x === b));
+  });
+  const sc = $('specscrub');
+  sc.oninput = () => { SPEC.t = +sc.value; SPEC.playing = false; specPlayBtn(); specFrame(); };
+  specTools(); specRender(); specPlayBtn();
+  addEventListener('resize', specResize);
+  cancelAnimationFrame(SPEC.raf);
+  SPEC.raf = requestAnimationFrame(specLoop);
+  escHint(true);
+}
+function specResize() { SPEC.slots.forEach(s => { if (s && s.cv) specSize(s); }); specFrame(); }
+function specStop() {
+  SPEC.on = false; SPEC.playing = false;
+  cancelAnimationFrame(SPEC.raf); SPEC.raf = 0;
+  removeEventListener('resize', specResize);
+  SPEC.slots = [null, null];
+}
+
 // a hundred rows in a box eight deep: the one that moved has to come to you, lit,
 // or the board after a run is the same wall of other people's names it was before
 function lightMyRow(box, pb, sc) {
@@ -1308,6 +1675,8 @@ function escBack() {
   if (MP.phase === 'countdown' || MP.phase === 'playing') return;   // nothing moves, so no sound
   audioOn(); sfxBack();
   if ($('newsov')) return newsClose();
+  if ($('specpick')) { $('specpick').remove(); return; }
+  if (SPEC.on) { specStop(); return home(); }
   if (TUTOR) return TUT.stop();
   home();
 }
@@ -2010,7 +2379,8 @@ function home() {
     // a guest still sees what an account is for: the buttons stay, and say so
     // on hover as well as on click
     '<div class="row"><button class="primary" id="go">Start</button><button class="ghost' + lk + '"' + lkt + ' id="mp">\ud83c\udfdf\uFE0F Join / create a lobby</button></div>' +
-    '<div class="row"><button class="ghost" id="tut">\u2753 How to play</button></div>' +
+    '<div class="row"><button class="ghost" id="tut">\u2753 How to play</button>' +
+      '<button class="ghost specb" id="spec">\uD83D\uDCE1 Spectate</button></div>' +
     '<div class="row"><button class="ghost' + lk + '"' + lkt + ' id="duel">\ud83e\udd4a 1v1</button><button class="ghost' + lk + '"' + lkt + ' id="duel2">\u2694\uFE0F 2v2</button></div>' +
     '<div class="row"><button class="ghost" id="sett">\u2699\uFE0F Settings</button><button class="ghost' + lk + '"' + lkt + ' id="frs">\uD83D\uDC65 Friends' +
       (!guest && reqs.filter(r => r.direction === 'in').length ? '<span class="alert">!</span>' : '') + '</button></div>' +
@@ -2024,6 +2394,7 @@ function home() {
     '<p><a href="#" id="bug" class="bugl">\ud83d\udc1b report a bug</a></p>', true);
   $('go').onclick = () => startRun();
   $('tut').onclick = () => TUT.start();
+  $('spec').onclick = () => spectateScreen();
   $('mp').onclick = () => guest ? wantAccount('Lobbies need an account \u2014 the other players need someone to play against.') : MP.menu();
   $('duel').onclick = () => guest ? wantAccount('1v1 needs an account so your opponent knows who they beat.') : MP.duel(1);
   $('duel2').onclick = () => guest ? wantAccount('2v2 needs an account so your team knows who you are.') : MP.duel(2);
