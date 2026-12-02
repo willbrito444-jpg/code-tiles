@@ -1747,6 +1747,7 @@ function specSlotHTML(i) {
       '</div>' : '';
   return '<div class="sslot" data-slot="' + i + '" style="--sc:' + col + '">' +
     '<div class="shead"><u class="sdot"></u><b>' + esc(r.username || '') + '</b>' +
+    (sl.fake ? '<em class="fakeb" title="not a run anybody played">WHAT IF</em>' : '') +
     '<span class="ssc"><u class="live">0</u> / ' + r.score + '</span>' +
     '<span class="sdim">' + r.mode + 's · ' + (r.misses | 0) + ' missed' + lk + wh + '</span>' +
     '<button class="small sx" data-drop="' + i + '" title="remove">×</button></div>' +
@@ -1853,9 +1854,10 @@ function specTableHTML(k) {
     '<span class="sdim">best value lit</span>' +
     '<button class="small sx" data-cdrop="' + k + '" title="remove">\u00d7</button></div>' +
     '<div class="cbody tbody"><table class="ctab"><tr><th></th>' +
-    runs.map(sl => '<td class="cth" style="--sc:' + SPEC_COL[sl.ci] + '">' +
-      esc((sl.row.username || '').slice(0, 8)) + '</td>').join('') + '</tr>' + rows + '</table>' +
-    specWhatIfHTML(runs, k) + '</div></div>';
+    runs.map(sl => '<td class="cth' + (sl.fake ? ' fk' : '') + '" style="--sc:' + SPEC_COL[sl.ci] + '">' +
+      esc((sl.row.username || '').slice(0, 8)) +
+      (sl.fake ? '<u>what if</u>' : '') + '</td>').join('') + '</tr>' + rows + '</table>' +
+    specWhatIfHTML(runs, k) + specMatrixBlock(k, runs) + '</div></div>';
 }
 function specWhatIfHTML(runs, k) {
   const pn = SPEC.charts[k];
@@ -1868,8 +1870,8 @@ function specWhatIfHTML(runs, k) {
   runs.forEach(sl => {
     const sim = on ? specWhatSim(sl, o) : null;
     const was = sl.row.score, now = sim ? sim.score : was, d = now - was;
-    rows += '<tr><th style="--sc:' + SPEC_COL[sl.ci] + '" class="cth">' +
-      esc((sl.row.username || '').slice(0, 10)) + '</th>' +
+    rows += '<tr><th style="--sc:' + SPEC_COL[sl.ci] + '" class="cth' + (sl.fake ? ' fk' : '') + '">' +
+      esc((sl.row.username || '').slice(0, 10)) + (sl.fake ? '<u>what if</u>' : '') + '</th>' +
       '<td>' + was + '</td><td class="' + (d > 0 ? 'win' : '') + '">' + now +
       '<u>' + (d >= 0 ? '+' : '') + d + '</u></td></tr>';
   });
@@ -1970,6 +1972,43 @@ function specMatrixHTML(k) {
     '<div class="cbody tbody">' + grid + '</div>' +
     '<div class="cfoot"><div class="clines">' + lines + '</div></div></div>';
 }
+// each cell is how long the player took between hitting a tile in the row's lane and
+// the next tile in the column's lane. the diagonal is the same key twice in a row;
+// everything else is a hand movement. brighter means slower, so the bright cells are
+// the movements costing them time
+function specMatrixBlock(k, runs) {
+  const pn = SPEC.charts[k];
+  if (!runs.length) return '';
+  if (pn.mci === undefined || !runs.some(r => r.ci === pn.mci)) pn.mci = runs[0].ci;
+  const sl = runs.filter(r => r.ci === pn.mci)[0];
+  const chips = runs.length > 1 ? '<div class="clines">' + runs.map(r =>
+    '<button class="cline' + (r.ci === pn.mci ? '' : ' off') + '" data-mpick="' + k + ':' + r.ci + '"' +
+    ' style="--sc:' + SPEC_COL[r.ci] + '"><i></i>' + esc((r.row.username || '').slice(0, 7)) +
+    '</button>').join('') + '</div>' : '';
+  const vs = [];
+  for (let a = 0; a < LANES; a++) for (let b = 0; b < LANES; b++) if (sl.stats.trn[a][b]) vs.push(sl.stats.tr[a][b]);
+  const lo = vs.length ? Math.min.apply(null, vs) : 0, hi = vs.length ? Math.max.apply(null, vs) : 1;
+  let grid = '<table class="mtx"><tr><th></th><th>to 1</th><th>to 2</th><th>to 3</th></tr>';
+  for (let a = 0; a < LANES; a++) {
+    grid += '<tr><th>from ' + (a + 1) + '</th>';
+    for (let b = 0; b < LANES; b++) {
+      const n = sl.stats.trn[a][b], v = sl.stats.tr[a][b];
+      const f = (hi > lo && n) ? (v - lo) / (hi - lo) : 0;
+      grid += n
+        ? '<td style="background:rgba(255,' + Math.round(170 - 150 * f) + ',' + Math.round(80 - 70 * f) +
+          ',' + (0.1 + 0.42 * f).toFixed(2) + ')" title="' + n + ' times">' + Math.round(v) + '</td>'
+        : '<td class="nil" title="never happened">\u2013</td>';
+    }
+    grid += '</tr>';
+  }
+  grid += '</table>';
+  const w = sl.stats.worst;
+  return '<div class="cwhat cmtxb"><h5>MOVEMENT \u00b7 MS PER MOVE</h5>' + chips + grid +
+    '<div class="empty">time from a tile in the row\u0027s lane to the next one in the column\u0027s.' +
+    ' the diagonal is the same key twice. brighter is slower.' +
+    (w ? ' <b>' + (w.a + 1) + '\u2192' + (w.b + 1) + '</b> is their slowest at ' +
+      Math.round(w.v) + 'ms.' : '') + '</div></div>';
+}
 function specChartHTML(k) {
   const pn = SPEC.charts[k];
   const met = Object.keys(SPEC_MET).map(m =>
@@ -1978,8 +2017,10 @@ function specChartHTML(k) {
   // one switch per loaded run, in that run's own colour, so a line can be taken out
   // of this chart without being taken off the screen
   const lines = specFilled().map(sl =>
-    '<button class="cline' + (pn.hide[sl.ci] ? ' off' : '') + '" data-cline="' + k + ':' + sl.ci + '"' +
-    ' style="--sc:' + SPEC_COL[sl.ci] + '" title="' + esc(sl.row.username || '') + '">' +
+    '<button class="cline' + (pn.hide[sl.ci] ? ' off' : '') + (sl.fake ? ' fk' : '') +
+    '" data-cline="' + k + ':' + sl.ci + '"' +
+    ' style="--sc:' + SPEC_COL[sl.ci] + '" title="' + esc(sl.row.username || '') +
+    (sl.fake ? ' \u2014 a what if, not a run anybody played' : '') + '">' +
     '<i></i>' + esc((sl.row.username || '').slice(0, 7)) + '</button>').join('') ||
     '<span class="cnone">no runs loaded</span>';
   return '<div class="sslot schart" data-chart="' + k + '">' +
@@ -2070,6 +2111,11 @@ function specRender() {
     if (key === 'median' && o.median) o.peak = false;
     specRender();
   });
+  slots.querySelectorAll('[data-mpick]').forEach(b => b.onclick = () => {
+    const [k, ci] = b.dataset.mpick.split(':');
+    SPEC.charts[+k].mci = +ci;
+    specRender();
+  });
   slots.querySelectorAll('[data-wplay]').forEach(b => b.onclick = () => {
     const [k, ci] = b.dataset.wplay.split(':');
     specWatchWhat(+k, +ci);
@@ -2100,8 +2146,7 @@ function specTools() {
     '<span class="sgap"></span>' +
     (room ? '<button class="schip addchip" id="specadd">\u2795 add a run</button>' +
             '<button class="schip addchip addc" id="specaddc">📉 add a chart</button>' +
-            '<button class="schip addchip addt" id="specaddt">\uD83D\uDD22 add a table</button>' +
-            '<button class="schip addchip addm" id="specaddm">\u2318 add movement</button>' : '');
+            '<button class="schip addchip addt" id="specaddt">\uD83D\uDD22 add a table</button>' : '');
   t.querySelectorAll('[data-tog]').forEach(b => b.onclick = () => {
     SPEC.show[b.dataset.tog] = !SPEC.show[b.dataset.tog];
     specTools(); specRender();
@@ -2122,13 +2167,7 @@ function specTools() {
     SPEC.charts.push({ kind: 'table', metric: 'pace', hide: {}, hx: -1, cv: null, ctx: null, w: 0, h: 0 });
     specTools(); specRender();
   };
-  const addm = $('specaddm');
-  if (addm) addm.onclick = () => {
-    const pn = { kind: 'matrix', metric: 'pace', hide: {}, hx: -1, cv: null, ctx: null, w: 0, h: 0 };
-    specFilled().forEach((r, i) => { pn.hide[r.ci] = i !== 0; });
-    SPEC.charts.push(pn);
-    specTools(); specRender();
-  };
+
   const sc = $('specscrub');
   if (sc) sc.max = String(Math.max(1, specEnd()));
 }
@@ -2355,8 +2394,9 @@ function specWatchWhat(k, ci) {
   const sim = specSim(rp);
   const nm = SPEC_WOPT.filter(w => pn.opts[w.k]).map(w => w.label).join(', ');
   SPEC.slots[i] = {
-    row: { username: (src.row.username || '?') + ' \u2234', score: sim.score, mode: src.row.mode,
+    row: { username: src.row.username || '?', score: sim.score, mode: src.row.mode,
       misses: sim.misses, made: null },
+    fake: true,
     sim, stats: specStats(sim), curve: specCurve(sim), scurve: specScoreCurve(sim), peak: 0, ci: i,
     look: src.look, rp, what: nm
   };
