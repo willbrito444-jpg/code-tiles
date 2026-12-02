@@ -1013,6 +1013,22 @@ function LB_HTML(body) {
 // newest first. each one carries its date and a small scene of the thing itself,
 // because a picture of the TV mark explains it faster than a sentence about it
 const NEWS = [
+  { d: '2 Dec 2026', t: 'NEW ADVANCED ANALYSIS SECTION',
+    b: 'Put four runs on one screen and pull them apart. Charts of pace, score, lead, gap, misses and time frozen; a table that compares every measure and lights the winner; a nine cell grid of how long each hand movement takes. Step through a run key by key. Laptop only.',
+    art: '<div class="nart"><div class="nbig">\ud83d\udcca</div>' +
+      '<div class="nanl"><div class="nacol"><b>76</b><span>WILL</span></div>' +
+      '<div class="nacol"><b>70</b><span>BIGFATCHUD</span></div>' +
+      '<div class="namtx"><i style="background:rgba(255,120,60,.18)">130</i>' +
+      '<i style="background:rgba(255,90,40,.34)">184</i>' +
+      '<i style="background:rgba(255,150,80,.12)">110</i></div></div>' +
+      '<div class="ncap">four runs, side by side, measured</div></div>' },
+  { d: '2 Dec 2026', t: 'TRACE A RUN',
+    b: 'Pick anybody from the board and play the exact tiles they played, same seed, same clock. Their score climbs beside yours as you go. It does not touch the leaderboard, because you already know the seed, and when it ends you can drop both runs into Analyse and see where it went.',
+    art: '<div class="nart"><div class="nbig">\ud83d\udc63</div>' +
+      '<div class="ntr"><span class="ntrw">WILL <b>23</b></span>' +
+      '<span class="ntrail"><i class="them"></i><i class="you"></i></span>' +
+      '<span class="ntrm">you <b>21</b></span><span class="ntrg">-2</span></div>' +
+      '<div class="ncap">same tiles, same clock</div></div>' },
   { d: '1 Dec 2026', t: 'NEW REPLAY FEATURE ADDED',
     b: 'See a TV mark beside a score? Press it. The whole run plays back, every tile and every freeze, in their colours and their sound.',
     art: '<div class="nart"><div class="nbig">\ud83d\udcfa</div>' +
@@ -1756,6 +1772,35 @@ const SPEC_ROWS = [
       ? (sl.stats.worst.a + 1) + '\u2192' + (sl.stats.worst.b + 1) + ' ' + Math.round(sl.stats.worst.v) + 'ms'
       : '\u2013', hi: 0 }
 ];
+// what a run would have come to under one changed circumstance. the tile order is
+// fixed by the seed and every press is on record, so these are arithmetic on what
+// actually happened, not a model of it
+function specWhatIf(sl) {
+  const sim = sl.sim, secs = sim.ms / 1000, st = sl.stats;
+  // every press they made, counted as if none of them had cost a freeze: a miss is a
+  // wrong lane, and the presses swallowed by the freeze after it would have landed
+  const noFreeze = sim.ev.length;
+  // the best second they actually managed, held for the whole run
+  const atPeak = Math.round(st.peak * secs);
+  // the gaps they beat half the time, held throughout
+  const hits = sim.ev.filter(e => e.k === 'h');
+  const gaps = [];
+  for (let i = 1; i < hits.length; i++) gaps.push(hits[i].t - hits[i - 1].t);
+  gaps.sort((a, b) => a - b);
+  const med = gaps.length ? gaps[Math.floor(gaps.length / 2)] : 0;
+  const atMed = med > 0 ? Math.round(sim.ms / med) : 0;
+  // what the hesitation cost: the slowest tenth pulled back to the median
+  let saved = 0;
+  const cut = gaps.length ? gaps[Math.floor(gaps.length * 0.9)] : 0;
+  gaps.forEach(g => { if (g > cut) saved += g - med; });
+  const noDither = med > 0 ? sl.row.score + Math.floor(saved / med) : sl.row.score;
+  return [
+    { k: 'no misses', v: noFreeze, why: 'every press lands' },
+    { k: 'no dithering', v: noDither, why: 'slowest tenth pulled to your median' },
+    { k: 'median pace held', v: atMed, why: Math.round(med) + 'ms every tile' },
+    { k: 'best second held', v: atPeak, why: st.peak + ' keys/s for ' + secs + 's' }
+  ];
+}
 function specTableHTML(k) {
   const runs = specFilled();
   if (!runs.length) {
@@ -1782,7 +1827,24 @@ function specTableHTML(k) {
     '<button class="small sx" data-cdrop="' + k + '" title="remove">\u00d7</button></div>' +
     '<div class="cbody tbody"><table class="ctab"><tr><th></th>' +
     runs.map(sl => '<td class="cth" style="--sc:' + SPEC_COL[sl.ci] + '">' +
-      esc((sl.row.username || '').slice(0, 8)) + '</td>').join('') + '</tr>' + rows + '</table></div></div>';
+      esc((sl.row.username || '').slice(0, 8)) + '</td>').join('') + '</tr>' + rows + '</table>' +
+    specWhatIfHTML(runs) + '</div></div>';
+}
+function specWhatIfHTML(runs) {
+  const sets = runs.map(specWhatIf);
+  let rows = '';
+  sets[0].forEach((_, i) => {
+    const vals = sets.map(w => w[i].v), best = Math.max.apply(null, vals);
+    rows += '<tr><th>' + sets[0][i].k + ' <i>' + esc(sets[0][i].why) + '</i></th>' +
+      vals.map((v, j) => '<td' + (vals.length > 1 && v === best ? ' class="win"' : '') +
+        ' style="--sc:' + SPEC_COL[runs[j].ci] + '">' + v +
+        '<u>' + (v - runs[j].row.score >= 0 ? '+' : '') + (v - runs[j].row.score) + '</u></td>').join('') + '</tr>';
+  });
+  return '<div class="cwhat"><h5>WHAT IF</h5>' +
+    '<table class="ctab wtab"><tr><th></th>' +
+    runs.map(sl => '<td class="cth" style="--sc:' + SPEC_COL[sl.ci] + '">' +
+      esc((sl.row.username || '').slice(0, 8)) + '</td>').join('') + '</tr>' + rows + '</table>' +
+    '<div class="empty">counted from the run, not predicted</div></div>';
 }
 // nine cells: how long each hand movement takes. the diagonal is a repeated lane
 function specMatrixHTML(k) {
