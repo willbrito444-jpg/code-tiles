@@ -1210,6 +1210,7 @@ function rpStop() {
 // which is also why two runs can be on screen at once when the engine has one board.
 const SPEC = { on: false, slots: [null, null], t: 0, playing: false, rate: 1, raf: 0, last: 0,
   show: { kps: true, strip: true, stats: true }, pick: -1, sq: 0 };
+const SPEC_MIN = 900;         // narrower than this and there is nowhere to put any of it
 const SPEC_LOOK = 4;          // how many keys the rate meter paces itself off
 const SPEC_TOP = 10;          // the rate that fills the meter, which almost nobody holds
 function specSim(rp) {
@@ -1481,7 +1482,7 @@ function specPick(i) {
     '<div id="spres"><div class="empty">type a name</div></div>' +
     '<button class="ghost" id="spcan">Cancel</button></div>';
   ov.onclick = e => { if (e.target === ov) ov.remove(); };
-  field.appendChild(ov);
+  ($('specfull') || field).appendChild(ov);
   $('spcan').onclick = () => ov.remove();
   const q = $('spq');
   q.focus();
@@ -1537,21 +1538,28 @@ async function specLoad(i, rid, name) {
   return true;
 }
 function spectateScreen() {
+  // the button is not offered on a narrow screen, but a resize could still land here
+  if (innerWidth < SPEC_MIN) return;
   MP.leave(); running = false; REPLAY = false;
   musicStop(0.4);
   SPEC.on = true; SPEC.t = 0; SPEC.playing = false; SPEC.last = 0;
-  show('<div id="specwrap">' +
-    '<div id="spectop"><h2>📡 SPECTATE</h2><div id="spectools"></div></div>' +
+  // its own layer on the body rather than a panel inside the game's 900px column:
+  // two boards, their meters and their strips want the whole window
+  const old = $('specfull'); if (old) old.remove();
+  const box = document.createElement('div');
+  box.id = 'specfull';
+  box.innerHTML = '<div id="spectop"><h2>\uD83D\uDCE1 SPECTATE</h2><div id="spectools"></div>' +
+    '<button class="schip sclose" id="bk"><kbd>Esc</kbd> close</button></div>' +
     '<div id="specslots" class="one"></div>' +
     '<div id="spectrans">' +
-    '<button id="specplay" class="sgo">▶</button>' +
+    '<button id="specplay" class="sgo">\u25b6</button>' +
     '<div class="srates">' + [0.25, 0.5, 1, 2].map(r =>
-      '<button class="srate' + (r === 1 ? ' on' : '') + '" data-r="' + r + '">' + r + '×</button>').join('') + '</div>' +
+      '<button class="srate' + (r === 1 ? ' on' : '') + '" data-r="' + r + '">' + r + '\u00d7</button>').join('') + '</div>' +
     '<input type="range" id="specscrub" min="0" max="1000" value="0" step="10">' +
     '<span id="specclk">0.00s</span>' +
-    '</div>' +
-    '<div class="row"><button class="ghost" id="bk">Back</button></div>' +
-    '</div>', true);
+    '<span class="shint"><kbd>Space</kbd> play \u00b7 <kbd>\u2190</kbd><kbd>\u2192</kbd> step</span>' +
+    '</div>';
+  document.body.appendChild(box);
   $('bk').onclick = () => { specStop(); home(); };
   $('specplay').onclick = () => {
     if (!SPEC.slots[0]) return specPick(0);
@@ -1568,7 +1576,6 @@ function spectateScreen() {
   addEventListener('resize', specResize);
   cancelAnimationFrame(SPEC.raf);
   SPEC.raf = requestAnimationFrame(specLoop);
-  escHint(true);
 }
 function specResize() { SPEC.slots.forEach(s => { if (s && s.cv) specSize(s); }); specFrame(); }
 function specStop() {
@@ -1576,6 +1583,7 @@ function specStop() {
   cancelAnimationFrame(SPEC.raf); SPEC.raf = 0;
   removeEventListener('resize', specResize);
   SPEC.slots = [null, null];
+  const box = $('specfull'); if (box) box.remove();
 }
 
 // a hundred rows in a box eight deep: the one that moved has to come to you, lit,
@@ -2388,7 +2396,7 @@ function home() {
     // on hover as well as on click
     '<div class="row"><button class="primary" id="go">Start</button><button class="ghost' + lk + '"' + lkt + ' id="mp">\ud83c\udfdf\uFE0F Join / create a lobby</button></div>' +
     '<div class="row"><button class="ghost" id="tut">\u2753 How to play</button>' +
-      '<button class="ghost specb" id="spec">\uD83D\uDCE1 Spectate</button></div>' +
+      (innerWidth >= SPEC_MIN ? '<button class="ghost specb" id="spec">\uD83D\uDCE1 Spectate</button>' : '') + '</div>' +
     '<div class="row"><button class="ghost' + lk + '"' + lkt + ' id="duel">\ud83e\udd4a 1v1</button><button class="ghost' + lk + '"' + lkt + ' id="duel2">\u2694\uFE0F 2v2</button></div>' +
     '<div class="row"><button class="ghost" id="sett">\u2699\uFE0F Settings</button><button class="ghost' + lk + '"' + lkt + ' id="frs">\uD83D\uDC65 Friends' +
       (!guest && reqs.filter(r => r.direction === 'in').length ? '<span class="alert">!</span>' : '') + '</button></div>' +
@@ -2402,7 +2410,7 @@ function home() {
     '<p><a href="#" id="bug" class="bugl">\ud83d\udc1b report a bug</a></p>', true);
   $('go').onclick = () => startRun();
   $('tut').onclick = () => TUT.start();
-  $('spec').onclick = () => spectateScreen();
+  const spb = $('spec'); if (spb) spb.onclick = () => spectateScreen();
   $('mp').onclick = () => guest ? wantAccount('Lobbies need an account \u2014 the other players need someone to play against.') : MP.menu();
   $('duel').onclick = () => guest ? wantAccount('1v1 needs an account so your opponent knows who they beat.') : MP.duel(1);
   $('duel2').onclick = () => guest ? wantAccount('2v2 needs an account so your team knows who you are.') : MP.duel(2);
@@ -3656,6 +3664,18 @@ addEventListener('keydown', e => {
   if (typing && e.key !== 'Escape') return;
   // a replay is watched, not played: the only key it answers to is the way out
   if (REPLAY) { if (e.key === 'Escape') { e.preventDefault(); rpStop(); } return; }
+  // spectating is watched, not played: space and the arrows drive the transport
+  if (SPEC.on) {
+    if (e.key === 'Escape') { e.preventDefault(); escBack(); return; }
+    if ($('specpick')) return;
+    if (e.key === ' ') { e.preventDefault(); const b = $('specplay'); if (b) b.click(); return; }
+    if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
+      e.preventDefault();
+      SPEC.t = Math.max(0, Math.min(specEnd(), SPEC.t + (e.key === 'ArrowRight' ? 250 : -250)));
+      SPEC.playing = false; specPlayBtn(); specFrame();
+    }
+    return;
+  }
   if ((e.key === 'ArrowLeft' || e.key === 'ArrowRight') && $('newsov')) {
     e.preventDefault(); newsScreen(newsAt + (e.key === 'ArrowRight' ? 1 : -1)); return;
   }
