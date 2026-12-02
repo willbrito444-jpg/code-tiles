@@ -1835,7 +1835,10 @@ function specRender() {
   slots.className = 'n' + Math.max(1, specCount());
   let html = '';
   SPEC.slots.forEach((s, i) => { if (s) html += specSlotHTML(i); });
-  SPEC.charts.forEach((pn, k) => { html += specChartHTML(k); });
+  SPEC.charts.forEach((pn, k) => {
+    html += pn.kind === 'table' ? specTableHTML(k)
+      : pn.kind === 'matrix' ? specMatrixHTML(k) : specChartHTML(k);
+  });
   if (!html) html = '<div class="sslot empty"><button class="sadd" data-add="1">🔍 pick a run to watch</button></div>';
   slots.innerHTML = html;
   SPEC.slots.forEach((sl, i) => {
@@ -1855,6 +1858,7 @@ function specRender() {
     const box = slots.querySelector('[data-chart="' + k + '"]');
     if (!box) return;
     pn.cv = box.querySelector('.ccv');
+    if (!pn.cv) { pn.ctx = null; return; }
     specSizeChart(pn);
     pn.cv.onmousemove = e => {
       const r = pn.cv.getBoundingClientRect();
@@ -1877,7 +1881,10 @@ function specRender() {
   slots.querySelectorAll('[data-cline]').forEach(b => b.onclick = () => {
     const [k, ci] = b.dataset.cline.split(':');
     const pn = SPEC.charts[+k];
-    pn.hide[+ci] = !pn.hide[+ci];
+    if (pn.kind === 'matrix') {
+      // one run at a time here: nine cells of two runs at once reads as noise
+      specFilled().forEach(r => { pn.hide[r.ci] = r.ci !== +ci; });
+    } else pn.hide[+ci] = !pn.hide[+ci];
     specRender();
   });
   slots.querySelectorAll('[data-cdrop]').forEach(b => b.onclick = () => {
