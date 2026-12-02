@@ -1210,6 +1210,8 @@ button.locked::after { content:' \1f512'; font-size:10px; }
 #specslots.n4 .cfoot { gap:3px; padding-top:4px; }
 #specslots.n4 .cmet { padding:2px 5px; font-size:8.5px; }
 #specslots.n4 .cline { padding:2px 5px; font-size:9px; }
+.schip.sclear { border-color:rgba(255,204,77,.4); color:#ffe39a; }
+.schip.sclear:hover { background:rgba(255,204,77,.16); border-color:var(--gold); color:#fff; }
 .addchip.addc { background:linear-gradient(180deg,rgba(192,132,252,.22),rgba(192,132,252,.12));
   border-color:rgba(192,132,252,.55); color:#eadcff; animation:none; }
 .addchip.addc:hover { background:rgba(192,132,252,.34); border-color:#c084fc; color:#fff; }
