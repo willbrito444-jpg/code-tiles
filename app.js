@@ -1013,6 +1013,12 @@ function LB_HTML(body) {
 // newest first. each one carries its date and a small scene of the thing itself,
 // because a picture of the TV mark explains it faster than a sentence about it
 const NEWS = [
+  { d: '2 Dec 2026', t: 'SEE WHO IS ONLINE',
+    b: 'The player count at the top is a button now. Press it for the list of everybody here, tap a name for their card, and add them or send a 1v1 invite without leaving the page.',
+    art: '<div class="nart"><div class="nbig">\ud83d\udfe2</div>' +
+      '<div class="nonl"><div><i></i><b>BIGFATCHUD</b><span>\u2694\ufe0f 1v1</span></div>' +
+      '<div><i></i><b>WSYZKADXZ</b><span>\u2694\ufe0f 1v1</span></div></div>' +
+      '<div class="ncap">tap the count, see the room</div></div>' },
   { d: '2 Dec 2026', t: 'NEW ADVANCED ANALYSIS SECTION',
     b: 'Put four runs on one screen and pull them apart. Charts of pace, score, lead, gap, misses and time frozen; a table that compares every measure and lights the winner; a nine cell grid of how long each hand movement takes. Step through a run key by key. Laptop only.',
     art: '<div class="nart"><div class="nbig">\ud83d\udcca</div>' +
@@ -2885,6 +2891,8 @@ function escBack() {
 
 /* ---------- friends ---------- */
 let friends = [], online = new Set(), reqs = [];
+// who is on, not just how many. presence has carried the name all along
+let onlineWho = new Map();
 // the preview exists so the duel screens can be driven by one person. these three
 // stand in for a friends list: they accept instantly and play as bots afterwards.
 const PREVIEW = /[?&]preview\b/.test(location.search);
@@ -3134,6 +3142,45 @@ function refreshFriends(inLobby) {
   el.outerHTML = FRIENDS_HTML(inLobby); bindFriends(inLobby);
 }
 
+// a count tells you the room is not empty; a list tells you who to play. from here a
+// name goes straight to their profile, where adding and challenging already live
+function onlineScreen() {
+  const back = $('onlist') ? null : home;
+  const others = [];
+  onlineWho.forEach((nm, id) => { if (!me || id !== me.id) others.push({ id, nm }); });
+  others.sort((a, b) => {
+    const fa = friends.some(f => f.id === a.id), fb = friends.some(f => f.id === b.id);
+    if (fa !== fb) return fa ? -1 : 1;
+    return a.nm.localeCompare(b.nm);
+  });
+  const rows = others.length
+    ? '<ul class="onlist">' + others.map(o => {
+        const fr = friends.some(f => f.id === o.id);
+        return '<li><button class="onname" data-onp="' + o.id + '" data-onn="' + esc(o.nm) + '">' +
+          '<i class="ondot"></i><b>' + esc(o.nm) + '</b>' +
+          (fr ? '<span class="onfr">friend</span>' : '') + '</button>' +
+          (guest ? '' : '<button class="small onduel" data-ond="' + o.id + '" data-onn="' +
+            esc(o.nm) + '">\u2694\ufe0f 1v1</button>') + '</li>';
+      }).join('') + '</ul>'
+    : '<p class="empty">Nobody else is on right now. You are holding the fort.</p>';
+  show('<h1>\ud83d\udfe2 Who is on</h1>' +
+    '<p class="tag">' + (others.length ? others.length + ' other player' + (others.length === 1 ? '' : 's') +
+      ' here with you. Tap a name for their card, or go straight to a 1v1.'
+      : 'Presence updates the moment somebody arrives, so this fills in by itself.') + '</p>' +
+    rows +
+    (guest ? '<p class="trnote">Make an account to add players and challenge them.</p>' : '') +
+    '<div class="row"><button class="small" id="bk">\u2190 back</button></div>', true);
+  $('bk').onclick = () => home();
+  document.querySelectorAll('[data-onp]').forEach(b => b.onclick = () =>
+    openProfile(b.dataset.onp, b.dataset.onn, onlineScreen));
+  document.querySelectorAll('[data-ond]').forEach(b => b.onclick = () => {
+    const who = b.dataset.onn;
+    b.disabled = true; b.textContent = 'inviting\u2026';
+    MP.create();
+    MP.invite(b.dataset.ond);
+    toastMsg('1v1 invite sent to ' + who);
+  });
+}
 /* ---------- another player's card ---------- */
 // what one player looks like from the outside: their box as everyone sees it, what
 // they have scored, how their duels have gone, and how they have gone against you.
@@ -3395,13 +3442,16 @@ async function loadOgLeft() {
 }
 function topbarInner() {
   const n = online.size || 1;
-  return '<span class="onl"><i></i>' + n + ' player' + (n === 1 ? '' : 's') + ' online</span>' +
+  return '<button class="onl" id="onlbtn" title="see who is on"><i></i>' + n +
+    ' player' + (n === 1 ? '' : 's') + ' online</button>' +
     (ogLeft === null ? '' : '<span class="ogleft">' + (ogLeft > 0
       ? ogLeft + ' OG banner' + (ogLeft === 1 ? '' : 's') + ' left'
       : 'OG banners all claimed') + '</span>') +
     '<button class="inv" id="invlink">invite a friend</button>';
 }
 function bindTopbar() {
+  const ob = $('onlbtn');
+  if (ob) ob.onclick = () => onlineScreen();
   const b = $('invlink'); if (!b) return;
   b.onclick = async () => {
     const url = location.origin + location.pathname;
@@ -3431,8 +3481,15 @@ function startPresence() {
   if (onlineCh) { try { onlineCh.unsubscribe(); } catch (e) {} }
   onlineCh = c.channel('online', { config: { presence: { key: me.id } } });
   onlineCh.on('presence', { event: 'sync' }, () => {
-    online = new Set(Object.keys(onlineCh.presenceState()));
+    const st = onlineCh.presenceState();
+    online = new Set(Object.keys(st));
+    onlineWho = new Map();
+    Object.keys(st).forEach(k => {
+      const m = (st[k] || [])[0] || {};
+      if (m.name) onlineWho.set(k, m.name);
+    });
     refreshFriends(!!MP.code); refreshTopbar();
+    if ($('onlist')) onlineScreen();
   }).subscribe(s => { if (s === 'SUBSCRIBED') onlineCh.track({ id: me.id, name: me.username }); });
   if (invCh) { try { invCh.unsubscribe(); } catch (e) {} }
   invCh = c.channel('inv-' + me.id);
