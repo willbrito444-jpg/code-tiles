@@ -976,6 +976,20 @@ function GUEST_CHAT_HTML() {
     '<form onsubmit="return false"><button type="button" id="gchatcta">Create an account</button></form></div>';
 }
 // asked for something an account owns: say what it gets them, then offer it
+// a phone is not a small laptop here: two boards, their meters and a chart beside
+// them need the width, and shrinking them to fit would be worse than saying so
+function wantLaptop(what) {
+  const t = document.createElement('div');
+  t.className = 'toast';
+  t.innerHTML = '<div><b>\uD83D\uDCBB ' + esc(what) + ' needs a laptop</b><br>' +
+    '<span>It puts up to four runs and charts side by side, which needs a window at least' +
+    ' 900px wide and a mouse or trackpad. The game itself works fine here.</span></div>' +
+    '<button class="small" data-no>Got it</button>';
+  document.body.appendChild(t);
+  const close = () => t.remove();
+  t.querySelector('[data-no]').onclick = close;
+  setTimeout(close, 9000);
+}
 function wantAccount(why) {
   const t = document.createElement('div');
   t.className = 'toast';
@@ -3109,6 +3123,8 @@ function home() {
   $('mpbar').style.display = 'none';
   const lk = guest ? ' locked' : '';
   const lkt = guest ? ' title="Create an account to unlock this"' : '';
+  const lap = specDesktop() ? '' : ' laptoponly';
+  const lapt = specDesktop() ? '' : ' title="Needs a laptop or a wider window"';
   show('<div id="topbar">' + topbarInner() + '</div>' +
     '<div id="mecard" title="' + (guest ? 'Create an account to get a card of your own' : 'customise your banner and badges') + '">' + meCardHTML() + '</div>' + NEWS_HTML() +
     '<h1 class="hero">Code Tiles</h1><div id="mascot"></div>' + MODES_HTML +
@@ -3117,8 +3133,10 @@ function home() {
     // on hover as well as on click
     '<div class="row"><button class="primary" id="go">Start</button><button class="ghost' + lk + '"' + lkt + ' id="mp">\ud83c\udfdf\uFE0F Join / create a lobby</button></div>' +
     '<div class="row"><button class="ghost" id="tut">\u2753 How to play</button>' +
-      (specDesktop() ? '<button class="ghost traceb" id="trace">\uD83D\uDC63 Trace a run</button>' : '') +
-      (specDesktop() ? '<button class="ghost specb" id="spec">\uD83D\uDCCA Analyse a run</button>' : '') + '</div>' +
+      // hiding them on a phone means a phone player never learns these exist. they are
+      // shown, marked for laptop, and they say so when tapped
+      '<button class="ghost traceb' + lap + '"' + lapt + ' id="trace">\uD83D\uDC63 Trace a run</button>' +
+      '<button class="ghost specb' + lap + '"' + lapt + ' id="spec">\uD83D\uDCCA Analyse a run</button></div>' +
     '<div class="row"><button class="ghost' + lk + '"' + lkt + ' id="duel">\ud83e\udd4a 1v1</button><button class="ghost' + lk + '"' + lkt + ' id="duel2">\u2694\uFE0F 2v2</button></div>' +
     '<div class="row"><button class="ghost" id="sett">\u2699\uFE0F Settings</button><button class="ghost' + lk + '"' + lkt + ' id="frs">\uD83D\uDC65 Friends' +
       (!guest && reqs.filter(r => r.direction === 'in').length ? '<span class="alert">!</span>' : '') + '</button></div>' +
@@ -3132,8 +3150,10 @@ function home() {
     '<p><a href="#" id="bug" class="bugl">\ud83d\udc1b report a bug</a></p>', true);
   $('go').onclick = () => startRun();
   $('tut').onclick = () => TUT.start();
-  const spb = $('spec'); if (spb) spb.onclick = () => spectateScreen();
-  const trb = $('trace'); if (trb) trb.onclick = () => traceScreen();
+  const spb = $('spec');
+  if (spb) spb.onclick = () => specDesktop() ? spectateScreen() : wantLaptop('Analyse');
+  const trb = $('trace');
+  if (trb) trb.onclick = () => specDesktop() ? traceScreen() : wantLaptop('Trace');
   $('mp').onclick = () => guest ? wantAccount('Lobbies need an account \u2014 the other players need someone to play against.') : MP.menu();
   $('duel').onclick = () => guest ? wantAccount('1v1 needs an account so your opponent knows who they beat.') : MP.duel(1);
   $('duel2').onclick = () => guest ? wantAccount('2v2 needs an account so your team knows who you are.') : MP.duel(2);
