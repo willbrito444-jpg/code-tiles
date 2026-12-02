@@ -3145,7 +3145,6 @@ function refreshFriends(inLobby) {
 // a count tells you the room is not empty; a list tells you who to play. from here a
 // name goes straight to their profile, where adding and challenging already live
 function onlineScreen() {
-  const back = $('onlist') ? null : home;
   const others = [];
   onlineWho.forEach((nm, id) => { if (!me || id !== me.id) others.push({ id, nm }); });
   others.sort((a, b) => {
@@ -3163,7 +3162,7 @@ function onlineScreen() {
             esc(o.nm) + '">\u2694\ufe0f 1v1</button>') + '</li>';
       }).join('') + '</ul>'
     : '<p class="empty">Nobody else is on right now. You are holding the fort.</p>';
-  show('<h1>\ud83d\udfe2 Who is on</h1>' +
+  show('<h1 id="onlhead">\ud83d\udfe2 Who is on</h1>' +
     '<p class="tag">' + (others.length ? others.length + ' other player' + (others.length === 1 ? '' : 's') +
       ' here with you. Tap a name for their card, or go straight to a 1v1.'
       : 'Presence updates the moment somebody arrives, so this fills in by itself.') + '</p>' +
@@ -3489,7 +3488,7 @@ function startPresence() {
       if (m.name) onlineWho.set(k, m.name);
     });
     refreshFriends(!!MP.code); refreshTopbar();
-    if ($('onlist')) onlineScreen();
+    if ($('onlhead')) onlineScreen();
   }).subscribe(s => { if (s === 'SUBSCRIBED') onlineCh.track({ id: me.id, name: me.username }); });
   if (invCh) { try { invCh.unsubscribe(); } catch (e) {} }
   invCh = c.channel('inv-' + me.id);
