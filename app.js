@@ -369,7 +369,6 @@ function musRender() {
         pcm.push(dst);
       }
       MUSIC.pcm = pcm; MUSIC.busy = false;
-      if (PREVIEW) console.log('[ct] music rendered, ' + (n / MUS_SR).toFixed(1) + 's');
       musicStart();
     }).catch(() => { MUSIC.busy = false; });
   } catch (e) { MUSIC.busy = false; }
@@ -391,7 +390,6 @@ function musicStart() {
     g.connect(AC.destination);
     s.buffer = MUSIC.buf; s.loop = true; s.connect(g); s.start(t);
     MUSIC.src = s; MUSIC.g = g;
-    if (PREVIEW) console.log('[ct] music start, ctx ' + AC.state);
   }
   if (MUSIC.on) return;
   MUSIC.on = true;
@@ -402,7 +400,6 @@ function musicStart() {
 function musicStop(fade) {
   if (!MUSIC.on || !MUSIC.g) return;
   MUSIC.on = false;
-  if (PREVIEW) console.log('[ct] music duck');
   const t = AC.currentTime, d = fade === undefined ? 1.1 : fade;
   try {
     MUSIC.g.gain.cancelScheduledValues(t);
@@ -681,6 +678,7 @@ function startRun(opts) {
   // the tick would not notice for up to half a second, which is long enough to hear:
   // the run itself says so, and takes the music with it on the way in
   musicStop(0.25);
+  bump(PRACTICE || TUTOR || TRACE.on ? 'run:practice' : 'run:' + DURATION);
   // a run with no seed cannot be played back, so solo runs get one of their own
   const seed = opts.seed !== undefined ? opts.seed : (Math.random() * 4294967296) >>> 0;
   rng = mulberry32(seed);
@@ -730,6 +728,7 @@ function finish() {
   const inert = PRACTICE || TUTOR || TRACE.on;
   const pb = !inert && score > best;
   if (pb) { best = score; ls.set('codeTilesSprint' + DURATION, best); $('best').textContent = best; }
+  bump(inert ? 'done:practice' : 'done:' + DURATION);
   const logging = inert ? null : logRun(DURATION, score, misses, rec);
   if (onRoundEnd) { const cb = onRoundEnd; onRoundEnd = null; cb(score); return; }
   soloResult(pb, logging);
@@ -1315,7 +1314,36 @@ function specStats(sim) {
     for (let i = 1; i < hits.length; i++) if (hits[i].lane === l) g.push(hits[i].t - hits[i - 1].t);
     lane.push(g.length ? g.reduce((a, b) => a + b, 0) / g.length : 0);
   }
-  return { mean, sd, peak, streak, lane };
+  // how long after a miss it takes to get going again. two players with the same miss
+  // count can differ wildly here, and nothing else on the screen shows it
+  const after = [];
+  for (let i = 0; i < sim.ev.length; i++) {
+    if (sim.ev[i].k !== 'm') continue;
+    const nxt = [];
+    for (let j = i + 1; j < sim.ev.length && nxt.length < 4; j++) if (sim.ev[j].k === 'h') nxt.push(sim.ev[j]);
+    for (let j = 1; j < nxt.length; j++) after.push(nxt[j].t - nxt[j - 1].t);
+  }
+  const rec = after.length ? after.reduce((a, b) => a + b, 0) / after.length : 0;
+  // the seconds the run actually spent frozen, which is the real price of a miss
+  let froze = 0;
+  sim.ev.forEach(e => { if (e.k === 'm') froze += Math.max(0, Math.min(sim.ms, e.u) - e.t); });
+  // lane to lane: moving G to J is not the movement G to H, and a player who is quick
+  // overall can still have one hand shape that costs them. this is where it shows
+  const tr = [], trn = [];
+  for (let a2 = 0; a2 < LANES; a2++) { tr.push([0, 0, 0]); trn.push([0, 0, 0]); }
+  for (let i = 1; i < hits.length; i++) {
+    const a2 = hits[i - 1].lane, b2 = hits[i].lane;
+    tr[a2][b2] += hits[i].t - hits[i - 1].t; trn[a2][b2]++;
+  }
+  let worst = null;
+  for (let a2 = 0; a2 < LANES; a2++) for (let b2 = 0; b2 < LANES; b2++) {
+    if (!trn[a2][b2]) { tr[a2][b2] = 0; continue; }
+    tr[a2][b2] = tr[a2][b2] / trn[a2][b2];
+    if (trn[a2][b2] >= 3 && (!worst || tr[a2][b2] > worst.v)) worst = { a: a2, b: b2, v: tr[a2][b2], n: trn[a2][b2] };
+  }
+  // steadiness as one number, so two runs can be compared on rhythm and not just score
+  const steady = mean > 0 ? Math.max(0, Math.min(100, Math.round(100 * (1 - sd / mean)))) : 0;
+  return { mean, sd, peak, streak, lane, rec, froze, tr, trn, worst, steady, hits: hits.length };
 }
 function specCurve(sim) {
   const out = [];
@@ -1566,6 +1594,27 @@ function specChart(pn, t) {
     });
   });
   // the crosshair reads the exact value off every line at once
+  // on a lead chart, the stretch where the gap moved most is the answer to the only
+  // question a spectator actually has, so it is marked rather than left to be found
+  if (pn.metric === 'lead' && runs.length > 1 && series[0].length > 8) {
+    const a0 = series[0], win = Math.max(4, Math.round(a0.length / 12));
+    let bi = -1, bv = 0;
+    for (let i = 0; i + win < a0.length; i++) {
+      const d = Math.abs(a0[i + win] - a0[i]);
+      if (d > bv) { bv = d; bi = i; }
+    }
+    if (bi >= 0 && bv >= 2) {
+      const x1 = pxOf(bi / (a0.length - 1) * span), x2 = pxOf((bi + win) / (a0.length - 1) * span);
+      c.fillStyle = 'rgba(255,204,77,.08)';
+      c.fillRect(x1, pad.t, x2 - x1, gh);
+      c.strokeStyle = 'rgba(255,204,77,.45)'; c.lineWidth = 1;
+      c.beginPath(); c.moveTo(x1 + .5, pad.t); c.lineTo(x1 + .5, pad.t + gh);
+      c.moveTo(x2 + .5, pad.t); c.lineTo(x2 + .5, pad.t + gh); c.stroke();
+      c.font = "800 8px 'JetBrains Mono',ui-monospace,monospace";
+      c.fillStyle = 'rgba(255,204,77,.8)'; c.textAlign = 'left'; c.textBaseline = 'top';
+      if (x2 - x1 > 54) c.fillText('decided here', x1 + 4, pad.t + 3);
+    }
+  }
   const hov = pn.hx >= 0;
   const hx = hov ? pn.hx : Math.max(0, Math.min(1, t / span));
   const hms = hx * span, cx = pxOf(hms);
@@ -1666,6 +1715,89 @@ function specSlotHTML(i) {
     strip + graph + stats + '</div>';
 }
 function nth(n) { return n === 2 ? 'nd' : n === 3 ? 'rd' : 'th'; }
+// every measure one row, every loaded run one column, best value lit. this is the
+// panel that answers "who is actually better and at what", which no single line can
+const SPEC_ROWS = [
+  { k: 'score',  label: 'tiles',        get: sl => sl.row.score,              hi: 1 },
+  { k: 'misses', label: 'misses',       get: sl => sl.row.misses | 0,         hi: -1 },
+  { k: 'peak',   label: 'best second',  get: sl => sl.stats.peak,             hi: 1, unit: 'keys' },
+  { k: 'mean',   label: 'avg gap',      get: sl => Math.round(sl.stats.mean), hi: -1, unit: 'ms' },
+  { k: 'sd',     label: 'swing',        get: sl => Math.round(sl.stats.sd),   hi: -1, unit: 'ms' },
+  { k: 'steady', label: 'steadiness',   get: sl => sl.stats.steady,           hi: 1, unit: '%' },
+  { k: 'streak', label: 'best streak',  get: sl => sl.stats.streak,           hi: 1 },
+  { k: 'rec',    label: 'after a miss', get: sl => Math.round(sl.stats.rec),  hi: -1, unit: 'ms' },
+  { k: 'froze',  label: 'time frozen',  get: sl => +(sl.stats.froze / 1000).toFixed(1), hi: -1, unit: 's' },
+  { k: 'lane0',  label: 'lane 1',       get: sl => Math.round(sl.stats.lane[0]), hi: -1, unit: 'ms' },
+  { k: 'lane1',  label: 'lane 2',       get: sl => Math.round(sl.stats.lane[1]), hi: -1, unit: 'ms' },
+  { k: 'lane2',  label: 'lane 3',       get: sl => Math.round(sl.stats.lane[2]), hi: -1, unit: 'ms' },
+  { k: 'worst',  label: 'slowest move', get: sl => sl.stats.worst
+      ? (sl.stats.worst.a + 1) + '\u2192' + (sl.stats.worst.b + 1) + ' ' + Math.round(sl.stats.worst.v) + 'ms'
+      : '\u2013', hi: 0 }
+];
+function specTableHTML(k) {
+  const runs = specFilled();
+  if (!runs.length) {
+    return '<div class="sslot schart stable" data-chart="' + k + '">' +
+      '<div class="shead"><u class="sdot tdot"></u><b>COMPARE</b>' +
+      '<button class="small sx" data-cdrop="' + k + '" title="remove">\u00d7</button></div>' +
+      '<div class="cbody tbody"><div class="empty">load a run to compare</div></div></div>';
+  }
+  let rows = '';
+  SPEC_ROWS.forEach(r => {
+    const vals = runs.map(sl => r.get(sl));
+    let best = null;
+    if (r.hi) {
+      const nums = vals.filter(v => typeof v === 'number');
+      if (nums.length > 1) best = r.hi > 0 ? Math.max.apply(null, nums) : Math.min.apply(null, nums);
+    }
+    rows += '<tr><th>' + r.label + (r.unit ? ' <i>' + r.unit + '</i>' : '') + '</th>' +
+      vals.map((v, i) => '<td' + (best !== null && v === best ? ' class="win"' : '') +
+        ' style="--sc:' + SPEC_COL[runs[i].ci] + '">' + v + '</td>').join('') + '</tr>';
+  });
+  return '<div class="sslot schart stable" data-chart="' + k + '">' +
+    '<div class="shead"><u class="sdot tdot"></u><b>COMPARE</b>' +
+    '<span class="sdim">best value lit</span>' +
+    '<button class="small sx" data-cdrop="' + k + '" title="remove">\u00d7</button></div>' +
+    '<div class="cbody tbody"><table class="ctab"><tr><th></th>' +
+    runs.map(sl => '<td class="cth" style="--sc:' + SPEC_COL[sl.ci] + '">' +
+      esc((sl.row.username || '').slice(0, 8)) + '</td>').join('') + '</tr>' + rows + '</table></div></div>';
+}
+// nine cells: how long each hand movement takes. the diagonal is a repeated lane
+function specMatrixHTML(k) {
+  const pn = SPEC.charts[k], runs = specFilled();
+  const sl = runs.filter(r => !pn.hide[r.ci])[0] || runs[0];
+  const lines = runs.map(r =>
+    '<button class="cline' + (r === sl ? '' : ' off') + '" data-cline="' + k + ':' + r.ci + '"' +
+    ' style="--sc:' + SPEC_COL[r.ci] + '" title="' + esc(r.row.username || '') + '">' +
+    '<i></i>' + esc((r.row.username || '').slice(0, 7)) + '</button>').join('') ||
+    '<span class="cnone">no runs loaded</span>';
+  let grid = '<div class="empty">load a run</div>';
+  if (sl) {
+    const vs = [];
+    for (let a = 0; a < LANES; a++) for (let b = 0; b < LANES; b++) if (sl.stats.trn[a][b]) vs.push(sl.stats.tr[a][b]);
+    const lo = vs.length ? Math.min.apply(null, vs) : 0, hi = vs.length ? Math.max.apply(null, vs) : 1;
+    grid = '<table class="mtx"><tr><th></th><th>to 1</th><th>to 2</th><th>to 3</th></tr>';
+    for (let a = 0; a < LANES; a++) {
+      grid += '<tr><th>from ' + (a + 1) + '</th>';
+      for (let b = 0; b < LANES; b++) {
+        const n = sl.stats.trn[a][b], v = sl.stats.tr[a][b];
+        const f = (hi > lo && n) ? (v - lo) / (hi - lo) : 0;
+        grid += n
+          ? '<td style="background:rgba(255,' + Math.round(170 - 150 * f) + ',' + Math.round(80 - 70 * f) +
+            ',' + (0.1 + 0.42 * f).toFixed(2) + ')" title="' + n + ' times">' + Math.round(v) + '</td>'
+          : '<td class="nil">\u2013</td>';
+      }
+      grid += '</tr>';
+    }
+    grid += '</table>';
+  }
+  return '<div class="sslot schart smtx" data-chart="' + k + '">' +
+    '<div class="shead"><u class="sdot mdot"></u><b>MOVEMENT</b>' +
+    '<span class="sdim">ms per move</span>' +
+    '<button class="small sx" data-cdrop="' + k + '" title="remove">\u00d7</button></div>' +
+    '<div class="cbody tbody">' + grid + '</div>' +
+    '<div class="cfoot"><div class="clines">' + lines + '</div></div></div>';
+}
 function specChartHTML(k) {
   const pn = SPEC.charts[k];
   const met = Object.keys(SPEC_MET).map(m =>
@@ -1772,7 +1904,9 @@ function specTools() {
     chip('stats', SPEC.show.stats, '📊 stats') +
     '<span class="sgap"></span>' +
     (room ? '<button class="schip addchip" id="specadd">\u2795 add a run</button>' +
-            '<button class="schip addchip addc" id="specaddc">📉 add a chart</button>' : '');
+            '<button class="schip addchip addc" id="specaddc">📉 add a chart</button>' +
+            '<button class="schip addchip addt" id="specaddt">\uD83D\uDD22 add a table</button>' +
+            '<button class="schip addchip addm" id="specaddm">\u2318 add movement</button>' : '');
   t.querySelectorAll('[data-tog]').forEach(b => b.onclick = () => {
     SPEC.show[b.dataset.tog] = !SPEC.show[b.dataset.tog];
     specTools(); specRender();
@@ -1785,7 +1919,19 @@ function specTools() {
     // second one tells you something new before you have touched anything
     const used = SPEC.charts.map(p2 => p2.metric);
     const free = Object.keys(SPEC_MET).filter(m => used.indexOf(m) < 0);
-    SPEC.charts.push({ metric: free[0] || 'pace', hide: {}, hx: -1, cv: null, ctx: null, w: 0, h: 0 });
+    SPEC.charts.push({ kind: 'chart', metric: free[0] || 'pace', hide: {}, hx: -1, cv: null, ctx: null, w: 0, h: 0 });
+    specTools(); specRender();
+  };
+  const addt = $('specaddt');
+  if (addt) addt.onclick = () => {
+    SPEC.charts.push({ kind: 'table', metric: 'pace', hide: {}, hx: -1, cv: null, ctx: null, w: 0, h: 0 });
+    specTools(); specRender();
+  };
+  const addm = $('specaddm');
+  if (addm) addm.onclick = () => {
+    const pn = { kind: 'matrix', metric: 'pace', hide: {}, hx: -1, cv: null, ctx: null, w: 0, h: 0 };
+    specFilled().forEach((r, i) => { pn.hide[r.ci] = i !== 0; });
+    SPEC.charts.push(pn);
     specTools(); specRender();
   };
   const sc = $('specscrub');
@@ -2031,6 +2177,31 @@ function specOpen(rid, slot) {
 }
 // every run of yours that was recorded, newest first, with the number that pulls it
 // up in the analyser. a duel round shows as one number with a player index after it
+// the counts, for whoever the database says may see them. anybody else gets nothing
+// back and no box, which is why there is no check for who you are here
+async function loadStats() {
+  const box = $('statbox');
+  if (!box || !me) return;
+  const r = await rpc('stats_recent', { p_days: 14 }).catch(() => null);
+  const rows = r && r.ok ? await r.json() : [];
+  if (!$('statbox') || !rows.length) return;
+  // one row per day, the events as columns, because the question is always about a day
+  const days = [], by = {};
+  rows.forEach(x => {
+    if (!by[x.day]) { by[x.day] = {}; days.push(x.day); }
+    by[x.day][x.k] = +x.n;
+  });
+  const keys = [];
+  rows.forEach(x => { if (keys.indexOf(x.k) < 0) keys.push(x.k); });
+  keys.sort();
+  box.innerHTML = '<div class="friends wide"><h4>COUNTS \u00b7 LAST 14 DAYS</h4>' +
+    '<div class="statwrap"><table class="stat"><tr><th>day</th>' +
+    keys.map(k => '<th>' + esc(k) + '</th>').join('') + '</tr>' +
+    days.map(d => '<tr><td>' + esc(String(d).slice(5)) + '</td>' +
+      keys.map(k => '<td>' + (by[d][k] === undefined ? '\u2013' : by[d][k]) + '</td>').join('') +
+      '</tr>').join('') + '</table></div>' +
+    '<div class="empty">opened the site, started a run, finished one. nothing per person</div></div>';
+}
 async function loadMyGames() {
   const box = $('mygames');
   if (!box || !me) return;
@@ -2061,10 +2232,11 @@ async function loadMyGames() {
 function spectateScreen() {
   // the button is not offered on a narrow screen, but a resize could still land here
   if (!specDesktop()) return;
+  bump('analyse');
   MP.leave(); running = false; REPLAY = false;
   musicStop(0.4);
   // the clock only goes back to the start when there is nothing loaded to come back to
-  SPEC.on = true; SPEC.playing = false; SPEC.last = 0;
+  SPEC.on = true; SPEC.playing = false; SPEC.last = 0; SPEC.rate = 1;
   if (!specCount()) SPEC.t = 0;
   // its own layer on the body rather than a panel inside the game's 900px column:
   // two boards, their meters and their strips want the whole window
@@ -2079,10 +2251,11 @@ function spectateScreen() {
     '<div id="spectrans">' +
     '<button id="specplay" class="sgo">\u25b6</button>' +
     '<div class="srates">' + [0.25, 0.5, 1, 2].map(r =>
-      '<button class="srate' + (r === 1 ? ' on' : '') + '" data-r="' + r + '">' + r + '\u00d7</button>').join('') + '</div>' +
+      '<button class="srate' + (r === SPEC.rate ? ' on' : '') + '" data-r="' + r + '">' + r + '\u00d7</button>').join('') + '</div>' +
     '<input type="range" id="specscrub" min="0" max="1000" value="0" step="10">' +
     '<span id="specclk">0.00s</span>' +
-    '<span class="shint"><kbd>Space</kbd> play \u00b7 <kbd>\u2190</kbd><kbd>\u2192</kbd> step</span>' +
+    '<span class="shint"><kbd>Space</kbd> play \u00b7 <kbd>\u2190</kbd><kbd>\u2192</kbd> 250ms \u00b7' +
+    ' <kbd>,</kbd><kbd>.</kbd> key by key</span>' +
     '</div>';
   document.body.appendChild(box);
   $('bk').onclick = () => { specStop(); home(); };
@@ -2117,6 +2290,21 @@ function specLoop(now) {
   SPEC.last = now;
   SPEC.raf = requestAnimationFrame(specLoop);
 }
+// 250ms is coarser than the thing being studied. this lands exactly on the next key
+// anybody pressed, which is how you watch one mistake happen
+function specStep(dir) {
+  const ts = [];
+  specFilled().forEach(sl => sl.sim.ev.forEach(e => ts.push(e.t)));
+  if (!ts.length) return;
+  ts.sort((a, b) => a - b);
+  const now = SPEC.t;
+  let to = null;
+  if (dir > 0) { for (let i = 0; i < ts.length; i++) if (ts[i] > now + 1) { to = ts[i]; break; } }
+  else { for (let i = ts.length - 1; i >= 0; i--) if (ts[i] < now - 1) { to = ts[i]; break; } }
+  if (to === null) return;
+  SPEC.t = Math.max(0, Math.min(specEnd(), to));
+  SPEC.playing = false; specPlayBtn(); specFrame();
+}
 function specResize() {
   SPEC.slots.forEach(s => { if (s && s.cv) specSize(s); });
   SPEC.charts.forEach(pn => specSizeChart(pn));
@@ -2148,6 +2336,7 @@ const TRACE = { on: false, sim: null, who: '', mode: 20, their: 0, raf: 0, prev:
 
 function traceScreen(msgTxt) {
   if (!specDesktop()) return home();
+  bump('trace');
   TRACE.on = false;
   show('<h2>👣 Trace a run</h2>' +
     '<p>Pick a run and you play the <b>same tiles</b> they did, same seed, same clock.' +
@@ -2450,6 +2639,15 @@ function seedDemoFriends() {
   DEMO_FRIENDS.forEach(f => online.add(f.id));
 }
 const rpc = (fn, body) => fetch(SUPABASE.url + '/rest/v1/rpc/' + fn, { method: 'POST', headers: jhead(), body: JSON.stringify(body || {}) });
+// one counter per day per event, and nothing else: no id, no session, no order of
+// events, so it answers how many without saying anything about anyone. it never waits
+// and never throws, because a count is not worth a stutter in a game about timing
+function bump(k) {
+  try {
+    fetch(SUPABASE.url + '/rest/v1/rpc/bump', { method: 'POST', headers: jhead(),
+      body: JSON.stringify({ p_k: k }), keepalive: true }).catch(() => {});
+  } catch (e) {}
+}
 async function loadFriends() {
   if (!me) return [];
   try {
@@ -3090,6 +3288,7 @@ function loginScreen(err, mode) {
         const r = await fetch(SUPABASE.url + '/rest/v1/profiles', { method: 'POST', headers: { ...jhead(), Prefer: 'return=representation' }, body: JSON.stringify({ id: data.session.user.id, username: u }) });
         if (!r.ok) { await c.auth.signOut(); token = null; throw new Error('That username is taken.'); }
         me = { id: data.session.user.id, username: u };
+        bump('signup');
       } else {
         const { data, error } = await c.auth.signInWithPassword({ email: emailFor(u), password: padPw(p) });
         if (error) throw new Error('Wrong username or password.');
@@ -3147,7 +3346,8 @@ function home() {
       ? '<p>Playing as a guest \u00b7 <a href="#" id="gsign2" style="color:var(--acc)">create an account</a> to save runs, add friends and play 1v1<br>'
       : '<p>Signed in as <b>' + esc(me ? me.username : '') + '</b> \u00b7 <a href="#" id="out" style="color:var(--dim)">sign out</a><br>') +
     'A wrong key <b style="color:#bfe8ff">freezes you</b>: 0.5s / 1s / 1s \u00b7 <kbd>Space</kbd> start \u00b7 <kbd>R</kbd> restart \u00b7 <kbd>Esc</kbd> home</p>' +
-    '<p><a href="#" id="bug" class="bugl">\ud83d\udc1b report a bug</a></p>', true);
+    '<p><a href="#" id="bug" class="bugl">\ud83d\udc1b report a bug</a>' +
+    ' \u00b7 <a href="#" id="priv" class="bugl">privacy</a></p>', true);
   $('go').onclick = () => startRun();
   $('tut').onclick = () => TUT.start();
   const spb = $('spec');
@@ -3162,6 +3362,7 @@ function home() {
   $('mecard').onclick = () => guest ? wantAccount('Your card, badges and banner come with an account.') : profileScreen();
   const out = $('out'); if (out) out.onclick = e => { e.preventDefault(); signOut(); };
   const bg = $('bug'); if (bg) bg.onclick = e => { e.preventDefault(); bugScreen(); };
+  const pv = $('priv'); if (pv) pv.onclick = e => { e.preventDefault(); privacyScreen(); };
   const nv = $('newsview'); if (nv) nv.onclick = () => newsScreen(0);
   ['gsign', 'gsign2', 'gchatcta'].forEach(id => {
     const b = $(id); if (b) b.onclick = e => { e.preventDefault(); e.stopPropagation(); loginScreen('', 'up'); };
@@ -3200,6 +3401,7 @@ function settingsScreen() {
       '<div class="empty">plays on the menus only, and stops the moment a run starts</div></div>' +
       (guest ? '' : '<div class="friends wide" id="mygames"><h4>YOUR GAMES</h4>' +
         '<div class="waiting">loading\u2026</div></div>') +
+      (guest ? '' : '<div id="statbox"></div>') +
       '<div class="friends"><h4>KEYS</h4>' + KEYS_HTML() +
       '<div class="empty">click a key, then press the one you want</div></div>' +
       // where people look for it, rather than a grey link under the leaderboard
@@ -3213,7 +3415,7 @@ function settingsScreen() {
     '</div></div>' +
     '<button class="ghost" id="bk">Back</button>', true);
   bindTheme(); bindPal(); bindSound(); bindSfxOn(); bindMusic(); bindKeys();
-  loadMyGames();
+  loadMyGames(); loadStats();
   const so = $('sout'); if (so) so.onclick = () => signOut();
   const si = $('sin'); if (si) si.onclick = () => loginScreen('', 'up');
   $('bk').onclick = home;
@@ -3221,6 +3423,58 @@ function settingsScreen() {
 
 // a bug nobody writes down is a bug nobody fixes. guests can send one too: they are
 // the ones who hit the guest bugs.
+// written from what the code actually stores, not from a template. if the app starts
+// storing something else, this page is part of that change
+function privacyScreen() {
+  show('<h1>Privacy</h1>' +
+    '<p class="tag">Code Tiles is a game somebody built for fun. This is a plain account of what it keeps.</p>' +
+    '<div class="privy">' +
+    '<h4>With an account</h4>' +
+    '<ul>' +
+    '<li>Your <b>username</b>, and the banner and badges you pick.</li>' +
+    '<li>Every <b>run</b> you finish: the mode, the score, the misses, the time it happened, and a' +
+    ' recording made of the seed and the millisecond each key went down. That recording is what' +
+    ' replays and Analyse play back.</li>' +
+    '<li><b>Chat messages</b> you send, with your username on them.</li>' +
+    '<li>Who you are <b>friends</b> with, and pending requests either way.</li>' +
+    '<li>Any <b>bug report</b> you send, with your username, your browser\u0027s user agent string' +
+    ' and your window size, because that is usually what explains the bug.</li>' +
+    '</ul>' +
+    '<h4>There is no email address</h4>' +
+    '<p>Signing up asks for a username and a password, nothing else. The sign-in system needs an' +
+    ' email, so one is made up from your username; it does not reach an inbox. Your password is' +
+    ' stored hashed, never in the clear. The flip side is real: <b>a forgotten password cannot be' +
+    ' recovered</b>, because there is no address to send a reset to.</p>' +
+    '<h4>As a guest</h4>' +
+    '<p>Runs you play before signing up are kept against an anonymous id in your browser. If you' +
+    ' make an account later they are claimed into it. Nothing identifies you.</p>' +
+    '<h4>Counting, not tracking</h4>' +
+    '<p>The site keeps a daily tally of plain events: pages opened, runs started, runs finished' +
+    ' per mode. It is a number per day and nothing more. No id, no session, no order of events,' +
+    ' so it can say how many and never who.</p>' +
+    '<h4>On your own device</h4>' +
+    '<p>Your keys, chosen mode, theme, colours, sound settings and best scores live in this' +
+    ' browser\u0027s local storage. Clearing site data removes them.</p>' +
+    '<h4>Who else sees anything</h4>' +
+    '<ul>' +
+    '<li><b>Supabase</b> stores the database and handles sign-in.</li>' +
+    '<li><b>Vercel</b> serves the site and keeps ordinary server logs.</li>' +
+    '<li><b>Google Fonts</b> and <b>jsDelivr</b> serve the fonts and one library, so they see the' +
+    ' request your browser makes for those files.</li>' +
+    '</ul>' +
+    '<p>There are no ads, no advertising or analytics trackers, and nothing is sold or shared' +
+    ' with anyone else.</p>' +
+    '<h4>Getting rid of it</h4>' +
+    '<p>Ask and your account, its runs and its messages are deleted. Use the bug link below or the' +
+    ' repository. Your scores are on a public leaderboard while the account exists, so expect your' +
+    ' username and scores to be visible to anyone using the site.</p>' +
+    '<h4>Children</h4>' +
+    '<p>Nothing here is aimed at young children, and nothing asks for an age, a real name or a' +
+    ' location.</p>' +
+    '</div>' +
+    '<div class="row"><button class="small" id="bk">\u2190 back</button></div>', true);
+  $('bk').onclick = home;
+}
 function bugScreen() {
   show('<h1>Report a bug</h1>' +
     '<p>What went wrong, and what you were doing when it did. The more exact, the sooner it is found.</p>' +
@@ -4415,6 +4669,9 @@ addEventListener('keydown', e => {
     if (e.key === 'Escape') { e.preventDefault(); escBack(); return; }
     if ($('specpick')) return;
     if (e.key === ' ') { e.preventDefault(); const b = $('specplay'); if (b) b.click(); return; }
+    if (e.key === ',' || e.key === '.') { e.preventDefault(); specStep(e.key === '.' ? 1 : -1); return; }
+    if (e.key === 'Home') { e.preventDefault(); SPEC.t = 0; SPEC.playing = false; specPlayBtn(); specFrame(); return; }
+    if (e.key === 'End') { e.preventDefault(); SPEC.t = specEnd(); SPEC.playing = false; specPlayBtn(); specFrame(); return; }
     if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
       e.preventDefault();
       SPEC.t = Math.max(0, Math.min(specEnd(), SPEC.t + (e.key === 'ArrowRight' ? 250 : -250)));
@@ -4589,6 +4846,7 @@ show('<h1 class="hero">Code Tiles</h1><div class="waiting">loading\u2026</div>',
 (async () => {
   for (let i = 0; i < 40 && !window.supabase; i++) await new Promise(r => setTimeout(r, 100));
   if (!window.supabase) { show('<h1>Offline</h1><p>Could not reach the server. Reload to try again.</p>'); return; }
+  bump('open');
   const ok = GUESTDEMO ? false : await loadSession();
   if (!ok) {
     // no account yet: play first, sign up when there is a run worth keeping
