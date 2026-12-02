@@ -1980,6 +1980,19 @@ function spectateScreen() {
   cancelAnimationFrame(SPEC.raf);
   SPEC.raf = requestAnimationFrame(specLoop);
 }
+// the clock behind every slot: one timer, so four runs stay in step however long they are
+function specLoop(now) {
+  if (!SPEC.on) return;
+  if (SPEC.playing) {
+    const dt = SPEC.last ? Math.min(250, now - SPEC.last) : 0;
+    SPEC.t += dt * SPEC.rate;
+    const end = specEnd();
+    if (SPEC.t >= end) { SPEC.t = end; SPEC.playing = false; specPlayBtn(); }
+    specFrame();
+  }
+  SPEC.last = now;
+  SPEC.raf = requestAnimationFrame(specLoop);
+}
 function specResize() { SPEC.slots.forEach(s => { if (s && s.cv) specSize(s); }); specSizeBig(); specFrame(); }
 function specStop() {
   SPEC.on = false; SPEC.playing = false;
