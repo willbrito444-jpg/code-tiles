@@ -2297,7 +2297,7 @@ function traceEnd(mine) {
   $('tragain').onclick = () => traceStart(rid, who);
   $('trpick').onclick = () => { setMode(TRACE.prev); traceScreen(); };
   const an = $('tran');
-  if (an) an.onclick = () => { setMode(TRACE.prev); specOpenPair(rid, mineRp, me ? me.username : 'you', mine); };
+  if (an) an.onclick = () => { setMode(TRACE.prev); specOpenPair(rid, mineRp, (me ? me.username : 'you') + ' (trace)', mine); };
 }
 
 function traceStop() {
