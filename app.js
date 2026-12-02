@@ -1210,8 +1210,8 @@ function rpStop() {
 // which is also why two runs can be on screen at once when the engine has one board.
 const SPEC = { on: false, slots: [null, null], t: 0, playing: false, rate: 1, raf: 0, last: 0,
   show: { kps: true, strip: true, stats: true }, pick: -1, sq: 0 };
-const SPEC_WIN = 1000;        // the window the keys-per-second meter looks back over
-const SPEC_TOP = 12;          // what counts as the top of that meter
+const SPEC_LOOK = 4;          // how many keys the rate meter paces itself off
+const SPEC_TOP = 10;          // the rate that fills the meter, which almost nobody holds
 function specSim(rp) {
   const seed = (rp.s || 0) >>> 0, dur = rp.d || 20, p = rp.p || [];
   const rnd = mulberry32(seed), frz = (FREEZE_BY_MODE[dur] || 1) * 1000;
@@ -1250,15 +1250,22 @@ function specAt(sim, t) {
   const frz = e.k === 'm' && t < e.u ? (e.u - t) / 1000 : 0;
   return { s: e.s, o, frz, wrong: frz > 0 ? e.lane : -1 };
 }
+// the rate off the last few keys rather than a count in a fixed window: it moves with
+// the run instead of sitting near the middle, and it falls away when they stop
 function specKps(sim, t) {
-  let n = 0;
-  for (let i = sim.ev.length - 1; i >= 0; i--) {
-    const e = sim.ev[i];
-    if (e.t > t) continue;
-    if (e.t < t - SPEC_WIN) break;
-    if (e.k === 'h') n++;
+  const ev = sim.ev, ts = [];
+  for (let i = ev.length - 1; i >= 0 && ts.length < SPEC_LOOK; i--) {
+    const e = ev[i];
+    if (e.t > t || e.k !== 'h') continue;
+    ts.push(e.t);
   }
-  return n * 1000 / SPEC_WIN;
+  if (ts.length < 2) return 0;
+  const span = ts[0] - ts[ts.length - 1];
+  if (span <= 0) return 0;
+  let k = (ts.length - 1) * 1000 / span;
+  const idle = t - ts[0];
+  if (idle > 250) k *= Math.max(0, 1 - (idle - 250) / 600);
+  return k;
 }
 function specStats(sim) {
   const hits = sim.ev.filter(e => e.k === 'h'), gaps = [];
@@ -1394,7 +1401,7 @@ function specPlayBtn() {
 function specSlotHTML(i) {
   const sl = SPEC.slots[i];
   if (!sl) {
-    return '<div class="sslot empty"><button class="sadd" data-add="' + i + '">' +
+    return '<div class="sslot empty" data-slot="' + i + '"><button class="sadd" data-add="' + i + '">' +
       (i === 0 ? '🔍 pick a run to watch' : '➕ add a run to compare') + '</button></div>';
   }
   const r = sl.row, st = sl.stats;
@@ -1411,7 +1418,7 @@ function specSlotHTML(i) {
         '<i style="background:' + COL[l] + '" title="' + Math.round(v) + 'ms">' +
         (v ? Math.round(v) : '–') + '</i>').join('') + '</div>' +
       '</div>' : '';
-  return '<div class="sslot">' +
+  return '<div class="sslot" data-slot="' + i + '">' +
     '<div class="shead"><b>' + esc(r.username || '') + '</b>' +
     '<span class="ssc"><u class="live">0</u> / ' + r.score + '</span>' +
     '<span class="sdim">' + r.mode + 's · ' + (r.misses | 0) + ' missed</span>' +
@@ -1423,10 +1430,11 @@ function specRender() {
   const wrap = $('specslots');
   if (!wrap) return;
   wrap.className = SPEC.slots[1] ? 'two' : 'one';
-  wrap.innerHTML = SPEC.slots.map((s, i) => specSlotHTML(i)).join('');
+  wrap.innerHTML = specSlotHTML(0) + (SPEC.slots[1] ? specSlotHTML(1) : '');
   SPEC.slots.forEach((sl, i) => {
     if (!sl) return;
-    const box = wrap.children[i];
+    const box = wrap.querySelector('[data-slot="' + i + '"]');
+    if (!box) return;
     sl.cv = box.querySelector('.scv'); sl.ctx = sl.cv.getContext('2d');
     sl.fire = box.querySelector('.skps i'); sl.kpsn = box.querySelector('.kpsn');
     sl.live = box.querySelector('.live');
