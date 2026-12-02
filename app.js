@@ -1228,7 +1228,7 @@ function rpStop() {
 // game engine running at all. every panel below is a different view of this one array,
 // which is also why two runs can be on screen at once when the engine has one board.
 const SPEC = { on: false, slots: [null, null, null, null], t: 0, playing: false, rate: 1, raf: 0, last: 0,
-  show: { kps: true, strip: true, graph: true, stats: true }, pick: -1, sq: 0,
+  show: { kps: true, strip: true, graph: true, stats: true, own: true }, pick: -1, sq: 0,
   charts: [] };
 const SPEC_MAX = 4;           // four runs is the most that stays readable side by side
 // one colour per slot, used by the slot, its dot and its line on the big chart
@@ -1237,6 +1237,24 @@ const SPEC_MIN = 900;         // narrower than this and there is nowhere to put 
 const SPEC_LOOK = 4;          // how many keys the rate meter paces itself off
 const SPEC_PTS = 240;        // how finely the pace graph is sampled, once per run
 const SPEC_TOP = 10;          // the rate that fills the meter, which almost nobody holds
+// a run was played in somebody's own colours and tiles, and the recording has carried
+// both since v1. watching it in your palette is watching a different thing than they saw
+function specLook(rp) {
+  const pal = PALETTES.find(x => x.id === rp.c);
+  const th = THEMES.find(x => x.id === rp.t);
+  return {
+    col: pal ? pal.c.slice() : COL.slice(),
+    gly: th ? th.g.slice() : GLYPH.slice(),
+    mono: th ? !!th.m : GMONO,
+    named: !!(pal || th),
+    palName: pal ? pal.name : null,
+    thName: th ? th.name : null
+  };
+}
+// one switch decides whose eyes you are watching through
+function specEye(sl) {
+  return (SPEC.show.own && sl && sl.look) ? sl.look : { col: COL, gly: GLYPH, mono: GMONO };
+}
 function specSim(rp) {
   const seed = (rp.s || 0) >>> 0, dur = rp.d || 20, p = rp.p || [];
   const rnd = mulberry32(seed), frz = (FREEZE_BY_MODE[dur] || 1) * 1000;
@@ -1434,14 +1452,15 @@ function specBoard(sl, t) {
     if (lane === undefined) break;
     const y = baseY - i * th - st.o * scale;
     if (y + th < 0) break;
-    const x = lx(lane) + 3, tw = lw - 6, col = COL[lane];
+    const eye = specEye(sl);
+    const x = lx(lane) + 3, tw = lw - 6, col = eye.col[lane];
     c.globalAlpha = i === 0 ? 1 : Math.max(.3, 1 - i * .13);
     const g = c.createLinearGradient(0, y, 0, y + th); g.addColorStop(0, col); g.addColorStop(1, col + '99');
     c.fillStyle = g; roundRect2(c, x, y, tw, th - 5, 7); c.fill();
     c.fillStyle = 'rgba(0,0,0,.55)'; c.font = '800 ' + Math.round(th * .42) + "px 'JetBrains Mono',ui-monospace,monospace";
-    if (GMONO) c.filter = MONO;
-    c.fillText(GLYPH[lane], x + tw / 2, y + th / 2 - 2);
-    if (GMONO) c.filter = 'none';
+    if (eye.mono) c.filter = MONO;
+    c.fillText(eye.gly[lane], x + tw / 2, y + th / 2 - 2);
+    if (eye.mono) c.filter = 'none';
     if (i === 0 && st.frz <= 0) { c.strokeStyle = '#fff'; c.lineWidth = 2; roundRect2(c, x, y, tw, th - 5, 7); c.stroke(); c.lineWidth = 1; }
     c.globalAlpha = 1;
   }
@@ -1470,7 +1489,7 @@ function specStrip(sl, t) {
   sl.sim.ev.forEach(e => {
     const x = e.t / sl.sim.ms * w;
     if (e.k === 'm') { c.fillStyle = '#ff5c6c'; c.fillRect(x - 1, 0, 3, h); }
-    else { c.fillStyle = COL[e.lane]; c.fillRect(x, h * (e.lane / LANES) + 1, 2, h / LANES - 2); }
+    else { c.fillStyle = specEye(sl).col[e.lane]; c.fillRect(x, h * (e.lane / LANES) + 1, 2, h / LANES - 2); }
   });
   const px = Math.max(0, Math.min(1, t / sl.sim.ms)) * w;
   c.fillStyle = 'rgba(255,255,255,.9)'; c.fillRect(px - 1, 0, 2, h);
@@ -1693,6 +1712,9 @@ function specSlotHTML(i) {
   const sl = SPEC.slots[i];
   if (!sl) return '';
   const r = sl.row, st = sl.stats, col = SPEC_COL[sl.ci];
+  // name the look, so a board in unfamiliar colours is explained rather than puzzling
+  const lk = SPEC.show.own && sl.look && sl.look.named
+    ? ' \u00b7 ' + esc([sl.look.thName, sl.look.palName].filter(Boolean).join(' ')) : '';
   const kps = SPEC.show.kps ? '<div class="skps"><i></i><span class="kpsn">0.0</span></div>' : '';
   const strip = SPEC.show.strip ? '<div class="sstrip"><canvas></canvas></div>' : '';
   const graph = SPEC.show.graph ? '<div class="sgraph"><canvas></canvas></div>' : '';
@@ -1703,13 +1725,13 @@ function specSlotHTML(i) {
       '<div><span>steady</span><b>' + Math.round(st.sd) + '</b><i>ms swing</i></div>' +
       '<div><span>streak</span><b>' + st.streak + '</b><i>clean</i></div>' +
       '<div class="slanes"><span>lanes</span>' + st.lane.map((v, l) =>
-        '<i style="background:' + COL[l] + '" title="' + Math.round(v) + 'ms">' +
+        '<i style="background:' + specEye(sl).col[l] + '" title="' + Math.round(v) + 'ms">' +
         (v ? Math.round(v) : '–') + '</i>').join('') + '</div>' +
       '</div>' : '';
   return '<div class="sslot" data-slot="' + i + '" style="--sc:' + col + '">' +
     '<div class="shead"><u class="sdot"></u><b>' + esc(r.username || '') + '</b>' +
     '<span class="ssc"><u class="live">0</u> / ' + r.score + '</span>' +
-    '<span class="sdim">' + r.mode + 's · ' + (r.misses | 0) + ' missed</span>' +
+    '<span class="sdim">' + r.mode + 's · ' + (r.misses | 0) + ' missed' + lk + '</span>' +
     '<button class="small sx" data-drop="' + i + '" title="remove">×</button></div>' +
     '<div class="sbody">' + kps + '<canvas class="scv"></canvas></div>' +
     strip + graph + stats + '</div>';
@@ -1909,6 +1931,7 @@ function specTools() {
     chip('strip', SPEC.show.strip, '\u2630 input') +
     chip('graph', SPEC.show.graph, '📈 pace') +
     chip('stats', SPEC.show.stats, '📊 stats') +
+    chip('own', SPEC.show.own, '\uD83C\uDFA8 their colours') +
     '<span class="sgap"></span>' +
     (room ? '<button class="schip addchip" id="specadd">\u2795 add a run</button>' +
             '<button class="schip addchip addc" id="specaddc">📉 add a chart</button>' +
@@ -2140,7 +2163,8 @@ async function specLoad(i, rid, name) {
   const sim = specSim(row.replay);
   SPEC.slots[i] = {
     row: { username: row.username || name, score: row.score, mode: row.mode, misses: sim.misses, made: row.created_at },
-    sim, stats: specStats(sim), curve: specCurve(sim), scurve: specScoreCurve(sim), peak: 0, ci: i
+    sim, stats: specStats(sim), curve: specCurve(sim), scurve: specScoreCurve(sim), peak: 0, ci: i,
+    look: specLook(row.replay)
   };
   // two keys landing a few milliseconds apart make the rate briefly enormous, and
   // scaling the graph to that one spike flattens the whole run. the axis goes to what
@@ -2156,7 +2180,8 @@ function specLoadLocal(i, rp, name, score) {
   const sim = specSim(rp);
   SPEC.slots[i] = {
     row: { username: name, score: score, mode: rp.d, misses: sim.misses, made: null },
-    sim, stats: specStats(sim), curve: specCurve(sim), scurve: specScoreCurve(sim), peak: 0, ci: i
+    sim, stats: specStats(sim), curve: specCurve(sim), scurve: specScoreCurve(sim), peak: 0, ci: i,
+    look: specLook(rp)
   };
   const sorted = SPEC.slots[i].curve.slice().sort((a, b) => a - b);
   SPEC.slots[i].peak = Math.max(4, Math.ceil(sorted[Math.floor(sorted.length * 0.97)] || 0));
