@@ -1348,3 +1348,12 @@ button.onl:hover i { box-shadow:0 0 10px #4ade80; }
 .nonl i { width:6px; height:6px; border-radius:50%; background:#4ade80; box-shadow:0 0 6px #4ade80; }
 .nonl span { font-size:8px; color:var(--dim); border:1px solid rgba(255,255,255,.12);
   padding:2px 4px; border-radius:4px; }
+
+/* the forecast tail: gold wherever a number was filled in rather than played */
+.wtab .wpr{display:block;font-style:normal;font-size:8px;letter-spacing:.06em;
+  color:#ffd666;opacity:.85;margin-top:2px}
+.predb{display:none;font-style:normal;font-size:8px;font-weight:700;letter-spacing:.08em;
+  padding:1px 5px;border-radius:999px;margin-left:5px;
+  color:#ffd666;background:rgba(255,214,102,.12);border:1px solid rgba(255,214,102,.35)}
+.predb.on{display:inline-block;animation:predpulse 1.4s ease-in-out infinite}
+@keyframes predpulse{0%,100%{opacity:.55}50%{opacity:1}}
