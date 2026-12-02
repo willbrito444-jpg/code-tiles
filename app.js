@@ -1117,6 +1117,7 @@ async function watchReplay(rid, back) {
     const r = await rpc('get_replay', { p_id: +rid });
     const rows = r.ok ? await r.json() : [];
     row = rows[0];
+    if (row) row.id = +rid;
   } catch (e) {}
   if (!row || !row.replay || !row.replay.p || !row.replay.p.length) {
     show('<h1>Replay</h1><p>That run has no recording to watch.</p>' +
@@ -1176,9 +1177,13 @@ function rpBar() {
     '<span class="rps">' + ((rpRow && rpRow.score) | 0) + ' in ' + ((rpRow && rpRow.mode) | 0) + 's</span>' +
     // the day it was set: a score reads differently when you can see it is three weeks old
     (rpRow && rpRow.created_at ? '<span class="rpd">\u00b7 ' + esc(fmtJoined(rpRow.created_at)) + '</span>' : '') +
+    (innerWidth >= SPEC_MIN && rpRow && rpRow.id
+      ? '<button class="small rpan" id="rpan">\ud83d\udcca analyse</button>' : '') +
     '<button class="small" id="rpmute">' + (rpMute ? '\ud83d\udd07 sound off' : '\ud83d\udd0a sound on') + '</button>' +
     '<button class="small" id="rpx"><kbd>Esc</kbd> exit</button>';
   $('rpmute').onclick = () => { rpMute = !rpMute; rpBar(); };
+  const an = $('rpan');
+  if (an) an.onclick = () => { const id = rpRow.id; rpBack = null; rpStop(); specOpen(id); };
   $('rpx').onclick = () => rpStop();
 }
 function rpEnd() {
@@ -1208,8 +1213,12 @@ function rpStop() {
 // presses from the recording, so every hit and every miss is recoverable without the
 // game engine running at all. every panel below is a different view of this one array,
 // which is also why two runs can be on screen at once when the engine has one board.
-const SPEC = { on: false, slots: [null, null], t: 0, playing: false, rate: 1, raf: 0, last: 0,
-  show: { kps: true, strip: true, graph: true, stats: true }, pick: -1, sq: 0 };
+const SPEC = { on: false, slots: [null, null, null, null], t: 0, playing: false, rate: 1, raf: 0, last: 0,
+  show: { kps: true, strip: true, graph: true, stats: true }, pick: -1, sq: 0,
+  view: 'boards', metric: 'lead', hx: -1, bctx: null, bw: 0, bh: 0 };
+const SPEC_MAX = 4;           // four runs is the most that stays readable side by side
+// one colour per slot, used by the slot, its dot and its line on the big chart
+const SPEC_COL = ['#5cc8ff', '#ffa657', '#c084fc', '#4ade80'];
 const SPEC_MIN = 900;         // narrower than this and there is nowhere to put any of it
 const SPEC_LOOK = 4;          // how many keys the rate meter paces itself off
 const SPEC_PTS = 240;        // how finely the pace graph is sampled, once per run
@@ -1296,6 +1305,11 @@ function specStats(sim) {
 function specCurve(sim) {
   const out = [];
   for (let i = 0; i <= SPEC_PTS; i++) out.push(specKps(sim, i / SPEC_PTS * sim.ms));
+  return out;
+}
+function specScoreCurve(sim) {
+  const out = [];
+  for (let i = 0; i <= SPEC_PTS; i++) out.push(specAt(sim, i / SPEC_PTS * sim.ms).s);
   return out;
 }
 function specEnd() { return SPEC.slots.reduce((m, s) => s && s.sim ? Math.max(m, s.sim.ms) : m, 0); }
@@ -1419,14 +1433,123 @@ function specStrip(sl, t) {
   c.fillStyle = 'rgba(255,255,255,.9)'; c.fillRect(px - 1, 0, 2, h);
 }
 /* ---- the toolkit, the slots, and the bar that drives them ---- */
+/* ---- the big chart: every run on one set of axes, which is the whole point of
+   loading more than one. three things can be plotted, and the one that matters most
+   is lead, because it answers who was in front at any moment of the race ---- */
+const SPEC_MET = {
+  pace:  { label: 'PACE',  unit: 'keys/s' },
+  score: { label: 'SCORE', unit: 'tiles' },
+  lead:  { label: 'LEAD',  unit: 'tiles ahead' }
+};
+function specSeries(sl, metric, others) {
+  if (metric === 'pace') return sl.curve;
+  if (metric === 'score') return sl.scurve;
+  // lead: this run against the best of the others at the same moment
+  return sl.scurve.map((v, i) => {
+    let best = 0;
+    others.forEach(o => { if (o !== sl) best = Math.max(best, o.scurve[i] || 0); });
+    return v - best;
+  });
+}
+function specBigGraph(t) {
+  const cv = $('specbig');
+  if (!cv || !SPEC.bctx) return;
+  const c = SPEC.bctx, w = SPEC.bw, h = SPEC.bh;
+  if (!w || !h) return;
+  const runs = specFilled();
+  const pad = { l: 46, r: 14, t: 16, b: 22 };
+  const gw = w - pad.l - pad.r, gh = h - pad.t - pad.b;
+  c.clearRect(0, 0, w, h);
+  if (!runs.length) return;
+  const span = specEnd() || 1;
+  const series = runs.map(sl => specSeries(sl, SPEC.metric, runs));
+  let lo = 0, hi = 0;
+  series.forEach(s => s.forEach(v => { if (v > hi) hi = v; if (v < lo) lo = v; }));
+  if (SPEC.metric === 'pace') { hi = Math.max(4, Math.ceil(Math.max.apply(null, runs.map(r => r.peak)))); lo = 0; }
+  if (hi === lo) hi = lo + 1;
+  const pxOf = ms => pad.l + ms / span * gw;
+  const pyOf = v => pad.t + gh - (v - lo) / (hi - lo) * gh;
+  // the grid, labelled, because a chart you cannot read a value off is decoration
+  c.font = "700 9px 'JetBrains Mono',ui-monospace,monospace";
+  c.textBaseline = 'middle'; c.textAlign = 'right';
+  const steps = 5;
+  for (let i = 0; i <= steps; i++) {
+    const v = lo + (hi - lo) * i / steps, y = Math.round(pyOf(v)) + .5;
+    c.strokeStyle = (v === 0 && lo < 0) ? 'rgba(255,255,255,.22)' : 'rgba(255,255,255,.07)';
+    c.beginPath(); c.moveTo(pad.l, y); c.lineTo(w - pad.r, y); c.stroke();
+    c.fillStyle = 'rgba(255,255,255,.4)';
+    c.fillText((Math.abs(hi - lo) < 8 ? v.toFixed(1) : Math.round(v)), pad.l - 7, y);
+  }
+  c.textAlign = 'center'; c.textBaseline = 'top';
+  const secs = span / 1000, tick = secs > 20 ? 5 : secs > 10 ? 2 : 1;
+  for (let s = 0; s <= secs + .001; s += tick) {
+    const x = Math.round(pxOf(s * 1000)) + .5;
+    c.strokeStyle = 'rgba(255,255,255,.055)';
+    c.beginPath(); c.moveTo(x, pad.t); c.lineTo(x, pad.t + gh); c.stroke();
+    c.fillStyle = 'rgba(255,255,255,.4)'; c.fillText(s + 's', x, pad.t + gh + 6);
+  }
+  runs.forEach((sl, k) => {
+    const s = series[k], col = SPEC_COL[sl.ci];
+    c.strokeStyle = col; c.lineWidth = 2.2; c.lineJoin = 'round';
+    c.beginPath();
+    for (let i = 0; i < s.length; i++) {
+      const x = pxOf(i / (s.length - 1) * sl.sim.ms), y = pyOf(s[i]);
+      i ? c.lineTo(x, y) : c.moveTo(x, y);
+    }
+    c.stroke();
+    // every miss, in that run's colour, along the floor
+    sl.sim.ev.forEach(e => {
+      if (e.k !== 'm') return;
+      c.fillStyle = col; c.globalAlpha = .55;
+      c.fillRect(pxOf(e.t) - 1, pad.t + gh - 4 - k * 5, 2, 4);
+      c.globalAlpha = 1;
+    });
+  });
+  // the crosshair reads the exact value off every line at once
+  const hx = SPEC.hx >= 0 ? SPEC.hx : Math.max(0, Math.min(1, t / span));
+  const hms = hx * span, cx = pxOf(hms);
+  c.strokeStyle = SPEC.hx >= 0 ? 'rgba(255,255,255,.6)' : 'rgba(255,255,255,.85)';
+  c.setLineDash(SPEC.hx >= 0 ? [3, 3] : []);
+  c.lineWidth = 1.5; c.beginPath(); c.moveTo(cx, pad.t); c.lineTo(cx, pad.t + gh); c.stroke();
+  c.setLineDash([]);
+  const read = runs.map((sl, k) => {
+    const s = series[k];
+    const i = Math.max(0, Math.min(s.length - 1, Math.round(hms / sl.sim.ms * (s.length - 1))));
+    const v = hms > sl.sim.ms ? null : s[i];
+    if (v !== null) {
+      c.fillStyle = SPEC_COL[sl.ci];
+      c.beginPath(); c.arc(cx, pyOf(v), 3.5, 0, 7); c.fill();
+    }
+    return { name: sl.row.username, v, col: SPEC_COL[sl.ci] };
+  });
+  // the readout, on whichever side of the line it fits
+  const bw = 132, bh2 = 16 + read.length * 14;
+  const bx = cx + bw + 12 < w ? cx + 10 : cx - bw - 10, by = pad.t + 6;
+  c.fillStyle = 'rgba(8,11,16,.92)'; c.strokeStyle = 'rgba(255,255,255,.14)';
+  roundRect2(c, bx, by, bw, bh2, 7); c.fill(); c.stroke();
+  c.textAlign = 'left'; c.textBaseline = 'middle';
+  c.fillStyle = 'rgba(255,255,255,.5)';
+  c.fillText((hms / 1000).toFixed(2) + 's', bx + 8, by + 9);
+  read.forEach((r, i) => {
+    const y = by + 22 + i * 14;
+    c.fillStyle = r.col; c.fillRect(bx + 8, y - 3, 6, 6);
+    c.fillStyle = 'rgba(255,255,255,.8)';
+    c.fillText(r.name.slice(0, 9), bx + 19, y);
+    c.textAlign = 'right';
+    c.fillStyle = '#fff';
+    c.fillText(r.v === null ? '–' : (Math.abs(r.v) < 10 ? r.v.toFixed(1) : Math.round(r.v)), bx + bw - 8, y);
+    c.textAlign = 'left';
+  });
+}
 function specFrame() {
-  const t = SPEC.t;
-  SPEC.slots.forEach((sl, i) => {
+  const t = SPEC.t, runs = specFilled();
+  if (SPEC.view === 'graphs') specBigGraph(t);
+  else SPEC.slots.forEach((sl, i) => {
     if (!sl || !sl.sim) return;
     const tt = Math.min(t, sl.sim.ms);
     const st = specBoard(sl, tt);
     if (SPEC.show.strip) specStrip(sl, tt);
-    if (SPEC.show.graph) specGraph(sl, tt, SPEC.slots[i ? 0 : 1]);
+    if (SPEC.show.graph) specGraph(sl, tt, runs.find(o => o !== sl));
     if (SPEC.show.kps && sl.fire) {
       const k = specKps(sl.sim, tt), pc = Math.max(0, Math.min(1, k / SPEC_TOP));
       sl.fire.style.height = (pc * 100).toFixed(1) + '%';
@@ -1439,30 +1562,17 @@ function specFrame() {
   const sc = $('specscrub');
   if (sc && document.activeElement !== sc) sc.value = String(Math.round(SPEC.t));
 }
-function specLoop(now) {
-  if (!SPEC.on) return;
-  const dt = SPEC.last ? Math.min(now - SPEC.last, 120) : 0;
-  SPEC.last = now;
-  if (SPEC.playing) {
-    SPEC.t += dt * SPEC.rate;
-    if (SPEC.t >= specEnd()) { SPEC.t = specEnd(); SPEC.playing = false; specPlayBtn(); }
-  }
-  specFrame();
-  SPEC.raf = requestAnimationFrame(specLoop);
-}
-function specPlayBtn() {
-  const b = $('specplay');
-  if (b) { b.classList.toggle('on', SPEC.playing); b.innerHTML = SPEC.playing ? '❚❚' : '▶'; }
-}
+function specFilled() { return SPEC.slots.filter(Boolean); }
+function specNextFree() { for (let i = 0; i < SPEC_MAX; i++) if (!SPEC.slots[i]) return i; return -1; }
 function specSlotHTML(i) {
   const sl = SPEC.slots[i];
   if (!sl) {
-    return '<div class="sslot empty" data-slot="' + i + '"><button class="sadd" data-add="' + i + '">' +
-      (i === 0 ? '🔍 pick a run to watch' : '➕ add a run to compare') + '</button></div>';
+    const n = specFilled().length;
+    return '<div class="sslot empty" data-slot="add"><button class="sadd" data-add="1">' +
+      (n ? '➕ add a ' + (n + 1) + nth(n + 1) + ' run' : '🔍 pick a run to watch') + '</button></div>';
   }
-  const r = sl.row, st = sl.stats;
-  const kps = SPEC.show.kps
-    ? '<div class="skps"><i></i><span class="kpsn">0.0</span></div>' : '';
+  const r = sl.row, st = sl.stats, col = SPEC_COL[sl.ci];
+  const kps = SPEC.show.kps ? '<div class="skps"><i></i><span class="kpsn">0.0</span></div>' : '';
   const strip = SPEC.show.strip ? '<div class="sstrip"><canvas></canvas></div>' : '';
   const graph = SPEC.show.graph ? '<div class="sgraph"><canvas></canvas></div>' : '';
   const stats = SPEC.show.stats
@@ -1475,22 +1585,40 @@ function specSlotHTML(i) {
         '<i style="background:' + COL[l] + '" title="' + Math.round(v) + 'ms">' +
         (v ? Math.round(v) : '–') + '</i>').join('') + '</div>' +
       '</div>' : '';
-  return '<div class="sslot" data-slot="' + i + '">' +
-    '<div class="shead"><b>' + esc(r.username || '') + '</b>' +
+  return '<div class="sslot" data-slot="' + i + '" style="--sc:' + col + '">' +
+    '<div class="shead"><u class="sdot"></u><b>' + esc(r.username || '') + '</b>' +
     '<span class="ssc"><u class="live">0</u> / ' + r.score + '</span>' +
     '<span class="sdim">' + r.mode + 's · ' + (r.misses | 0) + ' missed</span>' +
     '<button class="small sx" data-drop="' + i + '" title="remove">×</button></div>' +
     '<div class="sbody">' + kps + '<canvas class="scv"></canvas></div>' +
     strip + graph + stats + '</div>';
 }
+function nth(n) { return n === 2 ? 'nd' : n === 3 ? 'rd' : 'th'; }
 function specRender() {
-  const wrap = $('specslots');
-  if (!wrap) return;
-  wrap.className = SPEC.slots[1] ? 'two' : 'one';
-  wrap.innerHTML = specSlotHTML(0) + (SPEC.slots[1] ? specSlotHTML(1) : '');
+  const slots = $('specslots'), big = $('specbigwrap');
+  if (!slots || !big) return;
+  const runs = specFilled();
+  slots.style.display = SPEC.view === 'graphs' ? 'none' : '';
+  big.style.display = SPEC.view === 'graphs' ? '' : 'none';
+  if (SPEC.view === 'graphs') {
+    const leg = $('speclegend');
+    if (leg) {
+      leg.innerHTML = runs.map(sl => '<span class="lgi" style="--sc:' + SPEC_COL[sl.ci] + '">' +
+        '<i></i>' + esc(sl.row.username) + ' <b>' + sl.row.score + '</b>' +
+        '<em>' + sl.row.mode + 's</em></span>').join('') ||
+        '<span class="lgi empty">nothing loaded yet</span>';
+    }
+    specSizeBig(); specFrame();
+    return;
+  }
+  slots.className = 'n' + Math.max(1, runs.length);
+  let html = '';
+  SPEC.slots.forEach((s, i) => { if (s) html += specSlotHTML(i); });
+  if (runs.length < SPEC_MAX) html += specSlotHTML(-1);
+  slots.innerHTML = html;
   SPEC.slots.forEach((sl, i) => {
     if (!sl) return;
-    const box = wrap.querySelector('[data-slot="' + i + '"]');
+    const box = slots.querySelector('[data-slot="' + i + '"]');
     if (!box) return;
     sl.cv = box.querySelector('.scv'); sl.ctx = sl.cv.getContext('2d');
     sl.fire = box.querySelector('.skps i'); sl.kpsn = box.querySelector('.kpsn');
@@ -1501,38 +1629,62 @@ function specRender() {
     sl.gv = g2 || null; sl.gctx = g2 ? g2.getContext('2d') : null;
     specSize(sl);
   });
-  wrap.querySelectorAll('[data-add]').forEach(b => b.onclick = () => specPick(+b.dataset.add));
-  wrap.querySelectorAll('[data-drop]').forEach(b => b.onclick = () => {
+  slots.querySelectorAll('[data-add]').forEach(b => b.onclick = () => specPick(specNextFree()));
+  slots.querySelectorAll('[data-drop]').forEach(b => b.onclick = () => {
     SPEC.slots[+b.dataset.drop] = null;
-    if (!SPEC.slots[0] && SPEC.slots[1]) { SPEC.slots[0] = SPEC.slots[1]; SPEC.slots[1] = null; }
+    const f = specFilled();
+    SPEC.slots = [0, 1, 2, 3].map(k => f[k] || null);
+    SPEC.slots.forEach((s, k) => { if (s) s.ci = k; });
     specRender(); specTools();
   });
   specFrame();
 }
+function specSizeBig() {
+  const cv = $('specbig');
+  if (!cv) return;
+  const r = cv.getBoundingClientRect(), d = Math.min(devicePixelRatio || 1, 2);
+  cv.width = Math.round(r.width * d); cv.height = Math.round(r.height * d);
+  SPEC.bctx = cv.getContext('2d');
+  SPEC.bctx.setTransform(d, 0, 0, d, 0, 0);
+  SPEC.bw = r.width; SPEC.bh = r.height;
+}
 function specTools() {
   const t = $('spectools');
   if (!t) return;
+  const n = specFilled().length;
   const chip = (k, on, label) => '<button class="schip' + (on ? ' on' : '') + '" data-tog="' + k + '">' + label + '</button>';
-  t.innerHTML = chip('kps', SPEC.show.kps, '🔥 keys/s') +
-    chip('strip', SPEC.show.strip, '☰ input') +
-    chip('graph', SPEC.show.graph, '📈 pace') +
-    chip('stats', SPEC.show.stats, '📊 stats') +
-    '<span class="sgap"></span>' +
-    '<button class="schip" id="specadd">' + (SPEC.slots[1] ? '🔄 swap sides' : '➕ compare') + '</button>';
+  const view = (k, label) => '<button class="schip vchip' + (SPEC.view === k ? ' on' : '') + '" data-view="' + k + '">' + label + '</button>';
+  const panels = SPEC.view === 'graphs'
+    ? Object.keys(SPEC_MET).map(m =>
+        '<button class="schip mchip' + (SPEC.metric === m ? ' on' : '') + '" data-met="' + m + '">' +
+        SPEC_MET[m].label + '</button>').join('')
+    : chip('kps', SPEC.show.kps, '🔥 keys/s') +
+      chip('strip', SPEC.show.strip, '☰ input') +
+      chip('graph', SPEC.show.graph, '📈 pace') +
+      chip('stats', SPEC.show.stats, '📊 stats');
+  t.innerHTML = '<span class="vgroup">' + view('boards', '▦ boards') + view('graphs', '📉 charts') + '</span>' +
+    '<span class="sdiv"></span>' + panels + '<span class="sgap"></span>' +
+    (n < SPEC_MAX ? '<button class="schip addchip" id="specadd">➕ compare a' + (n ? 'nother' : '') + ' run</button>' : '');
   t.querySelectorAll('[data-tog]').forEach(b => b.onclick = () => {
     SPEC.show[b.dataset.tog] = !SPEC.show[b.dataset.tog];
     specTools(); specRender();
   });
-  $('specadd').onclick = () => {
-    if (SPEC.slots[1]) { const a = SPEC.slots[0]; SPEC.slots[0] = SPEC.slots[1]; SPEC.slots[1] = a; specRender(); }
-    else specPick(1);
-  };
+  t.querySelectorAll('[data-view]').forEach(b => b.onclick = () => {
+    SPEC.view = b.dataset.view; SPEC.hx = -1;
+    specTools(); specRender();
+  });
+  t.querySelectorAll('[data-met]').forEach(b => b.onclick = () => {
+    SPEC.metric = b.dataset.met; specTools(); specFrame();
+  });
+  const add = $('specadd');
+  if (add) add.onclick = () => specPick(specNextFree());
   const sc = $('specscrub');
   if (sc) sc.max = String(Math.max(1, specEnd()));
 }
 // the picker. finding a run was the slow part of this: you had to know a name, type
 // all of it, wait, then read a flat list of forty. so it opens on the people you are
-// most likely to want, answers while you type, and lets you cut the list down by mode
+// most likely to want, answers while you type, takes a game number as readily as a
+// name, and lets you cut the list down by mode
 let SPK = { who: null, rows: [], mode: 0, sort: 'best', q: '', cache: {} };
 async function specSuggest() {
   const seen = {}, out = [];
@@ -1548,6 +1700,36 @@ async function specSuggest() {
   }
   return out.slice(0, 10);
 }
+// a game's own number, and for a duel every player in it, because they shared a seed
+function specGameHTML(rows) {
+  const many = rows.length > 1, head = rows[0].gid.replace(/ \(\d+\)$/, '');
+  return '<div class="sphead">GAME ' + esc(head) + (many ? ' \u00b7 ' + rows.length + ' PLAYERS' : '') + '</div>' +
+    (many ? '<button class="spf spall" id="spall">\u21ca load all ' + rows.length + ' side by side</button>' : '') +
+    '<div class="spruns">' + rows.map(x =>
+      '<button class="sprun" data-rid="' + x.id + '"><b>' + x.score + '</b>' +
+      '<span>' + esc(x.username || '') + '</span>' +
+      '<tt>' + esc(x.gid) + '</tt>' +
+      '<i>' + x.mode + 's \u00b7 ' + (x.misses | 0) + ' missed</i>' +
+      '<u>' + fmtJoined(x.made) + '</u></button>').join('') + '</div>';
+}
+function specBindGame(rows) {
+  const all = $('spall');
+  if (all) all.onclick = async () => {
+    all.disabled = true;
+    for (const x of rows.slice(0, SPEC_MAX)) {
+      const i = specNextFree();
+      if (i < 0) break;
+      await specLoad(i, x.id, x.username);
+    }
+    const ov = $('specpick'); if (ov) ov.remove();
+  };
+  document.querySelectorAll('[data-rid]').forEach(b => b.onclick = async () => {
+    b.disabled = true;
+    const ok = await specLoad(SPEC.pick, b.dataset.rid, '');
+    const ov = $('specpick');
+    if (ok && ov) ov.remove(); else if (!ok) b.disabled = false;
+  });
+}
 function specPeopleHTML(rows, head) {
   if (!rows.length) return '<div class="empty">nobody by that name</div>';
   return '<div class="sphead">' + head + '</div>' + rows.map(p =>
@@ -1559,13 +1741,14 @@ function specBindPeople() {
     b.onclick = () => specRuns(b.dataset.pid, b.dataset.pn));
 }
 function specPick(i) {
+  if (i < 0) return;
   SPEC.pick = i;
   SPK = { who: null, rows: [], mode: 0, sort: 'best', q: '', cache: SPK.cache || {} };
   const ov = document.createElement('div');
   ov.id = 'specpick';
   ov.innerHTML = '<div class="spbox"><div class="sptop"><h4 id="sptitle">WHOSE RUN?</h4>' +
     '<button class="small" id="spcan">✕</button></div>' +
-    '<input id="spq" class="uc" maxlength="16" placeholder="SEARCH A USERNAME" autocomplete="off" spellcheck="false">' +
+    '<input id="spq" class="uc" maxlength="16" placeholder="A NAME, OR A GAME NUMBER" autocomplete="off" spellcheck="false">' +
     '<div id="spres"><div class="waiting">loading…</div></div></div>';
   ov.onclick = e => { if (e.target === ov) ov.remove(); };
   ($('specfull') || field).appendChild(ov);
@@ -1585,6 +1768,18 @@ function specPick(i) {
       if (!$('spres') || SPK.q) return;
       $('spres').innerHTML = specPeopleHTML(rows, 'TOP OF THE BOARDS');
       return specBindPeople();
+    }
+    // a number is a game, not a name: #778, or #778 (2) for one player of a duel
+    const idq = v.match(/^#?\s*(\d+)\s*(?:\(\s*(\d+)\s*\))?$/);
+    if (idq) {
+      const r2 = await rpc('game_runs', { p_id: +idq[1] }).catch(() => null);
+      if (!$('spres') || SPK.q !== v) return;
+      let rows = r2 && r2.ok ? await r2.json() : [];
+      if (idq[2]) rows = rows.filter(x => x.idx === +idq[2]);
+      $('spres').innerHTML = rows.length ? specGameHTML(rows)
+        : '<div class="empty">no recorded game numbered #' + esc(idq[1]) + '</div>';
+      if (rows.length) specBindGame(rows);
+      return;
     }
     // a query already answered is answered again instantly, which is most of typing
     if (SPK.cache[v]) {
@@ -1660,6 +1855,7 @@ function specRunsRender() {
       '<button class="sprun" data-rid="' + x.id + '"><b>' + x.score + '</b>' +
       '<span>' + x.mode + 's</span>' +
       (x.score === top[x.mode] ? '<em>best</em>' : '') +
+      '<tt>' + esc(x.gid || ('#' + x.id)) + '</tt>' +
       '<i>' + (x.misses | 0) + ' missed</i>' +
       '<u>' + fmtJoined(x.made) + '</u></button>').join('') + '</div>';
   $('spback').onclick = () => { SPK.who = null; $('spq').focus(); $('spq').oninput(); };
@@ -1681,7 +1877,7 @@ async function specLoad(i, rid, name) {
   const sim = specSim(row.replay);
   SPEC.slots[i] = {
     row: { username: row.username || name, score: row.score, mode: row.mode, misses: sim.misses, made: row.created_at },
-    sim, stats: specStats(sim), curve: specCurve(sim), peak: 0
+    sim, stats: specStats(sim), curve: specCurve(sim), scurve: specScoreCurve(sim), peak: 0, ci: i
   };
   // two keys landing a few milliseconds apart make the rate briefly enormous, and
   // scaling the graph to that one spike flattens the whole run. the axis goes to what
@@ -1691,6 +1887,42 @@ async function specLoad(i, rid, name) {
   SPEC.t = 0; SPEC.playing = false;
   specRender(); specTools(); specPlayBtn();
   return true;
+}
+// the way in from anywhere else: a replay strip, your own history, a leaderboard mark
+function specOpen(rid, slot) {
+  if (innerWidth < SPEC_MIN) return;
+  if (!SPEC.on) spectateScreen();
+  const i = slot === undefined ? specNextFree() : slot;
+  if (i >= 0) specLoad(i, rid, '');
+}
+// every run of yours that was recorded, newest first, with the number that pulls it
+// up in the analyser. a duel round shows as one number with a player index after it
+async function loadMyGames() {
+  const box = $('mygames');
+  if (!box || !me) return;
+  const r = await rpc('player_runs', { p_id: me.id }).catch(() => null);
+  const rows = r && r.ok ? await r.json() : [];
+  if (!$('mygames')) return;
+  if (!rows.length) {
+    box.innerHTML = '<h4>YOUR GAMES</h4><div class="empty">no recorded runs yet</div>';
+    return;
+  }
+  rows.sort((a, b) => Date.parse(b.made) - Date.parse(a.made));
+  const wide = innerWidth >= SPEC_MIN;
+  box.innerHTML = '<h4>YOUR GAMES</h4>' +
+    '<div class="empty">the number is what you type into Analyse to pull a game up</div>' +
+    '<div class="mgl">' + rows.slice(0, 20).map(x =>
+      '<div class="mg"><tt>' + esc(x.gid || ('#' + x.id)) + '</tt>' +
+      '<b>' + x.score + '</b><span>' + x.mode + 's</span>' +
+      '<i>' + (x.misses | 0) + ' missed</i>' +
+      '<u>' + fmtJoined(x.made) + '</u>' +
+      '<button class="small" data-mga="' + x.id + '" title="watch it back">\ud83d\udcfa</button>' +
+      (wide ? '<button class="small mgan" data-mgx="' + x.id + '" title="open in Analyse">\ud83d\udcca</button>' : '') +
+      '</div>').join('') + '</div>';
+  box.querySelectorAll('[data-mga]').forEach(b =>
+    b.onclick = () => watchReplay(b.dataset.mga, () => settingsScreen()));
+  box.querySelectorAll('[data-mgx]').forEach(b =>
+    b.onclick = () => specOpen(b.dataset.mgx));
 }
 function spectateScreen() {
   // the button is not offered on a narrow screen, but a resize could still land here
@@ -1703,9 +1935,11 @@ function spectateScreen() {
   const old = $('specfull'); if (old) old.remove();
   const box = document.createElement('div');
   box.id = 'specfull';
-  box.innerHTML = '<div id="spectop"><h2>\uD83D\uDCE1 SPECTATE</h2><div id="spectools"></div>' +
+  box.innerHTML = '<div id="spectop"><h2>\uD83D\uDCCA ANALYSE</h2><div id="spectools"></div>' +
     '<button class="schip sclose" id="bk"><kbd>Esc</kbd> close</button></div>' +
-    '<div id="specslots" class="one"></div>' +
+    '<div id="specslots" class="n1"></div>' +
+    '<div id="specbigwrap" style="display:none"><div id="speclegend"></div>' +
+    '<canvas id="specbig"></canvas></div>' +
     '<div id="spectrans">' +
     '<button id="specplay" class="sgo">\u25b6</button>' +
     '<div class="srates">' + [0.25, 0.5, 1, 2].map(r =>
@@ -1727,17 +1961,27 @@ function spectateScreen() {
   });
   const sc = $('specscrub');
   sc.oninput = () => { SPEC.t = +sc.value; SPEC.playing = false; specPlayBtn(); specFrame(); };
+  const bg = $('specbig');
+  bg.onmousemove = e => {
+    const r = bg.getBoundingClientRect();
+    SPEC.hx = Math.max(0, Math.min(1, (e.clientX - r.left - 46) / Math.max(1, r.width - 60)));
+  };
+  bg.onmouseleave = () => { SPEC.hx = -1; };
+  bg.onclick = () => {
+    if (SPEC.hx < 0) return;
+    SPEC.t = SPEC.hx * specEnd(); SPEC.playing = false; specPlayBtn(); specFrame();
+  };
   specTools(); specRender(); specPlayBtn();
   addEventListener('resize', specResize);
   cancelAnimationFrame(SPEC.raf);
   SPEC.raf = requestAnimationFrame(specLoop);
 }
-function specResize() { SPEC.slots.forEach(s => { if (s && s.cv) specSize(s); }); specFrame(); }
+function specResize() { SPEC.slots.forEach(s => { if (s && s.cv) specSize(s); }); specSizeBig(); specFrame(); }
 function specStop() {
   SPEC.on = false; SPEC.playing = false;
   cancelAnimationFrame(SPEC.raf); SPEC.raf = 0;
   removeEventListener('resize', specResize);
-  SPEC.slots = [null, null];
+  SPEC.slots = [null, null, null, null];
   const box = $('specfull'); if (box) box.remove();
 }
 
@@ -2551,7 +2795,7 @@ function home() {
     // on hover as well as on click
     '<div class="row"><button class="primary" id="go">Start</button><button class="ghost' + lk + '"' + lkt + ' id="mp">\ud83c\udfdf\uFE0F Join / create a lobby</button></div>' +
     '<div class="row"><button class="ghost" id="tut">\u2753 How to play</button>' +
-      (innerWidth >= SPEC_MIN ? '<button class="ghost specb" id="spec">\uD83D\uDCE1 Spectate</button>' : '') + '</div>' +
+      (innerWidth >= SPEC_MIN ? '<button class="ghost specb" id="spec">\uD83D\uDCCA Analyse a run</button>' : '') + '</div>' +
     '<div class="row"><button class="ghost' + lk + '"' + lkt + ' id="duel">\ud83e\udd4a 1v1</button><button class="ghost' + lk + '"' + lkt + ' id="duel2">\u2694\uFE0F 2v2</button></div>' +
     '<div class="row"><button class="ghost" id="sett">\u2699\uFE0F Settings</button><button class="ghost' + lk + '"' + lkt + ' id="frs">\uD83D\uDC65 Friends' +
       (!guest && reqs.filter(r => r.direction === 'in').length ? '<span class="alert">!</span>' : '') + '</button></div>' +
@@ -2610,6 +2854,8 @@ function settingsScreen() {
       '<div class="empty">the tiles, the buttons and everything else the game plays at you</div></div>' +
       '<div class="friends"><h4>MENU MUSIC</h4>' + MUSIC_HTML() +
       '<div class="empty">plays on the menus only, and stops the moment a run starts</div></div>' +
+      (guest ? '' : '<div class="friends wide" id="mygames"><h4>YOUR GAMES</h4>' +
+        '<div class="waiting">loading\u2026</div></div>') +
       '<div class="friends"><h4>KEYS</h4>' + KEYS_HTML() +
       '<div class="empty">click a key, then press the one you want</div></div>' +
       // where people look for it, rather than a grey link under the leaderboard
@@ -2623,6 +2869,7 @@ function settingsScreen() {
     '</div></div>' +
     '<button class="ghost" id="bk">Back</button>', true);
   bindTheme(); bindPal(); bindSound(); bindSfxOn(); bindMusic(); bindKeys();
+  loadMyGames();
   const so = $('sout'); if (so) so.onclick = () => signOut();
   const si = $('sin'); if (si) si.onclick = () => loginScreen('', 'up');
   $('bk').onclick = home;
