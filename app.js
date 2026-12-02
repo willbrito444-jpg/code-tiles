@@ -2126,10 +2126,10 @@ async function traceStart(rid, who) {
 function traceTick() {
   if (!TRACE.on) return;
   if (running) {
-    const t = recT0 ? performance.now() - recT0 : 0;
-    const st = specAt(TRACE.sim, Math.min(t, TRACE.sim.ms));
-    if (st.s !== TRACE.last) { traceBar(st.s, score); TRACE.last = st.s; }
-    else traceBar(st.s, score);
+    // until your first key nothing has started, so they sit on nothing too: their
+    // first tile should not already be on the board while you are still deciding
+    const st = recT0 ? specAt(TRACE.sim, Math.min(performance.now() - recT0, TRACE.sim.ms)) : { s: 0 };
+    traceBar(st.s, score);
     TRACE.raf = requestAnimationFrame(traceTick);
     return;
   }
