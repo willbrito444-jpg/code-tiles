@@ -1209,9 +1209,10 @@ function rpStop() {
 // game engine running at all. every panel below is a different view of this one array,
 // which is also why two runs can be on screen at once when the engine has one board.
 const SPEC = { on: false, slots: [null, null], t: 0, playing: false, rate: 1, raf: 0, last: 0,
-  show: { kps: true, strip: true, stats: true }, pick: -1, sq: 0 };
+  show: { kps: true, strip: true, graph: true, stats: true }, pick: -1, sq: 0 };
 const SPEC_MIN = 900;         // narrower than this and there is nowhere to put any of it
 const SPEC_LOOK = 4;          // how many keys the rate meter paces itself off
+const SPEC_PTS = 240;        // how finely the pace graph is sampled, once per run
 const SPEC_TOP = 10;          // the rate that fills the meter, which almost nobody holds
 function specSim(rp) {
   const seed = (rp.s || 0) >>> 0, dur = rp.d || 20, p = rp.p || [];
@@ -1292,6 +1293,11 @@ function specStats(sim) {
   }
   return { mean, sd, peak, streak, lane };
 }
+function specCurve(sim) {
+  const out = [];
+  for (let i = 0; i <= SPEC_PTS; i++) out.push(specKps(sim, i / SPEC_PTS * sim.ms));
+  return out;
+}
 function specEnd() { return SPEC.slots.reduce((m, s) => s && s.sim ? Math.max(m, s.sim.ms) : m, 0); }
 /* ---- the board, drawn small ---- */
 function specSize(sl) {
@@ -1304,6 +1310,54 @@ function specSize(sl) {
     sc.width = Math.round(r2.width * d); sc.height = Math.round(r2.height * d);
     sl.sctx.setTransform(d, 0, 0, d, 0, 0); sl.sw = r2.width; sl.sh = r2.height;
   }
+  const gc = sl.gv; if (gc) {
+    const r3 = gc.getBoundingClientRect();
+    gc.width = Math.round(r3.width * d); gc.height = Math.round(r3.height * d);
+    sl.gctx.setTransform(d, 0, 0, d, 0, 0); sl.gw = r3.width; sl.gh = r3.height;
+  }
+}
+/* ---- the pace of the run as a line: where they cruised and where they stalled ---- */
+function specGraph(sl, t, other) {
+  const c = sl.gctx, w = sl.gw, h = sl.gh;
+  if (!c || !w || !h) return;
+  const ms = sl.sim.ms;
+  // both runs share a ceiling, or the two lines would not be comparable by eye
+  const pk = Math.max(4, sl.peak, other ? other.peak : 0);
+  const yOf = k => h - 5 - Math.min(k / pk, 1) * (h - 18);
+  c.clearRect(0, 0, w, h);
+  c.fillStyle = 'rgba(255,255,255,.025)'; c.fillRect(0, 0, w, h);
+  c.strokeStyle = 'rgba(255,255,255,.07)'; c.lineWidth = 1;
+  for (let k = 2; k <= pk; k += 2) {
+    const y = Math.round(yOf(k)) + .5;
+    c.beginPath(); c.moveTo(0, y); c.lineTo(w, y); c.stroke();
+  }
+  const line = curve => {
+    c.beginPath();
+    for (let i = 0; i < curve.length; i++) {
+      const x = i / (curve.length - 1) * w, y = yOf(curve[i]);
+      i ? c.lineTo(x, y) : c.moveTo(x, y);
+    }
+  };
+  // the run you are not reading, behind it, so the gap between them is the picture
+  if (other && other.curve) {
+    c.setLineDash([4, 3]); c.strokeStyle = 'rgba(255,166,87,.6)'; c.lineWidth = 1.5;
+    line(other.curve); c.stroke(); c.setLineDash([]);
+  }
+  const g = c.createLinearGradient(0, 0, 0, h);
+  g.addColorStop(0, 'rgba(92,200,255,.40)'); g.addColorStop(1, 'rgba(92,200,255,.02)');
+  c.beginPath(); c.moveTo(0, h);
+  for (let i = 0; i < sl.curve.length; i++) c.lineTo(i / (sl.curve.length - 1) * w, yOf(sl.curve[i]));
+  c.lineTo(w, h); c.closePath(); c.fillStyle = g; c.fill();
+  c.strokeStyle = '#5cc8ff'; c.lineWidth = 2; line(sl.curve); c.stroke();
+  sl.sim.ev.forEach(e => {
+    if (e.k !== 'm') return;
+    c.fillStyle = 'rgba(255,92,108,.8)'; c.fillRect(e.t / ms * w - 1, 0, 2, h);
+  });
+  const px = Math.max(0, Math.min(1, t / ms)) * w;
+  c.fillStyle = 'rgba(255,255,255,.9)'; c.fillRect(px - 1, 0, 2, h);
+  c.fillStyle = 'rgba(255,255,255,.5)'; c.textAlign = 'left'; c.textBaseline = 'top';
+  c.font = "700 9px 'JetBrains Mono',ui-monospace,monospace";
+  c.fillText(pk + ' keys/s', 5, 4);
 }
 function specBoard(sl, t) {
   const c = sl.ctx, w = sl.w, h = sl.h;
@@ -1372,6 +1426,7 @@ function specFrame() {
     const tt = Math.min(t, sl.sim.ms);
     const st = specBoard(sl, tt);
     if (SPEC.show.strip) specStrip(sl, tt);
+    if (SPEC.show.graph) specGraph(sl, tt, SPEC.slots[i ? 0 : 1]);
     if (SPEC.show.kps && sl.fire) {
       const k = specKps(sl.sim, tt), pc = Math.max(0, Math.min(1, k / SPEC_TOP));
       sl.fire.style.height = (pc * 100).toFixed(1) + '%';
@@ -1409,6 +1464,7 @@ function specSlotHTML(i) {
   const kps = SPEC.show.kps
     ? '<div class="skps"><i></i><span class="kpsn">0.0</span></div>' : '';
   const strip = SPEC.show.strip ? '<div class="sstrip"><canvas></canvas></div>' : '';
+  const graph = SPEC.show.graph ? '<div class="sgraph"><canvas></canvas></div>' : '';
   const stats = SPEC.show.stats
     ? '<div class="sstats">' +
       '<div><span>peak</span><b>' + st.peak + '</b><i>keys/s</i></div>' +
@@ -1425,7 +1481,7 @@ function specSlotHTML(i) {
     '<span class="sdim">' + r.mode + 's · ' + (r.misses | 0) + ' missed</span>' +
     '<button class="small sx" data-drop="' + i + '" title="remove">×</button></div>' +
     '<div class="sbody">' + kps + '<canvas class="scv"></canvas></div>' +
-    strip + stats + '</div>';
+    strip + graph + stats + '</div>';
 }
 function specRender() {
   const wrap = $('specslots');
@@ -1441,6 +1497,8 @@ function specRender() {
     sl.live = box.querySelector('.live');
     const s2 = box.querySelector('.sstrip canvas');
     sl.sv = s2 || null; sl.sctx = s2 ? s2.getContext('2d') : null;
+    const g2 = box.querySelector('.sgraph canvas');
+    sl.gv = g2 || null; sl.gctx = g2 ? g2.getContext('2d') : null;
     specSize(sl);
   });
   wrap.querySelectorAll('[data-add]').forEach(b => b.onclick = () => specPick(+b.dataset.add));
@@ -1457,6 +1515,7 @@ function specTools() {
   const chip = (k, on, label) => '<button class="schip' + (on ? ' on' : '') + '" data-tog="' + k + '">' + label + '</button>';
   t.innerHTML = chip('kps', SPEC.show.kps, '🔥 keys/s') +
     chip('strip', SPEC.show.strip, '☰ input') +
+    chip('graph', SPEC.show.graph, '📈 pace') +
     chip('stats', SPEC.show.stats, '📊 stats') +
     '<span class="sgap"></span>' +
     '<button class="schip" id="specadd">' + (SPEC.slots[1] ? '🔄 swap sides' : '➕ compare') + '</button>';
@@ -1531,8 +1590,9 @@ async function specLoad(i, rid, name) {
   const sim = specSim(row.replay);
   SPEC.slots[i] = {
     row: { username: row.username || name, score: row.score, mode: row.mode, misses: sim.misses, made: row.created_at },
-    sim, stats: specStats(sim)
+    sim, stats: specStats(sim), curve: specCurve(sim), peak: 0
   };
+  SPEC.slots[i].peak = Math.max(4, Math.ceil(Math.max.apply(null, SPEC.slots[i].curve)));
   SPEC.t = 0; SPEC.playing = false;
   specRender(); specTools(); specPlayBtn();
   return true;
