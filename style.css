@@ -1325,3 +1325,26 @@ table.ctab .cth u { display:block; text-decoration:none; font-size:7.5px; letter
 .cmtxb .clines { margin-bottom:5px; }
 .cmtxb .empty { margin-top:6px; line-height:1.5; }
 .cmtxb .empty b { color:var(--fg); }
+
+/* ---------- who is on ---------- */
+button.onl { cursor:pointer; font:inherit; }
+button.onl:hover { color:var(--fg); }
+button.onl:hover i { box-shadow:0 0 10px #4ade80; }
+.onlist { list-style:none; margin:8px auto; padding:0; max-width:420px; text-align:left; }
+.onlist li { display:flex; align-items:center; gap:8px; padding:7px 10px; margin-bottom:5px;
+  background:rgba(255,255,255,.04); border:1px solid rgba(255,255,255,.08); border-radius:9px; }
+.onname { flex:1; display:flex; align-items:center; gap:7px; background:none; border:0;
+  color:var(--fg); font:inherit; cursor:pointer; text-align:left; padding:0; }
+.onname b { font-size:13px; }
+.onname:hover b { color:var(--acc); }
+.ondot { width:7px; height:7px; border-radius:50%; background:#4ade80;
+  box-shadow:0 0 8px rgba(74,222,128,.7); flex:0 0 7px; }
+.onfr { font-size:9px; letter-spacing:.08em; color:var(--dim); border:1px solid rgba(255,255,255,.12);
+  padding:2px 5px; border-radius:4px; }
+.onduel { border-color:rgba(255,107,107,.45); color:#ffc9c9; }
+.onduel:hover { background:rgba(255,107,107,.18); border-color:#ff6b6b; color:#fff; }
+.nonl { display:flex; flex-direction:column; gap:4px; align-items:center; }
+.nonl div { display:flex; align-items:center; gap:6px; font:700 10px/1 'JetBrains Mono',monospace; }
+.nonl i { width:6px; height:6px; border-radius:50%; background:#4ade80; box-shadow:0 0 6px #4ade80; }
+.nonl span { font-size:8px; color:var(--dim); border:1px solid rgba(255,255,255,.12);
+  padding:2px 4px; border-radius:4px; }
