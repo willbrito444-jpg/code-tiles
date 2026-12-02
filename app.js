@@ -1530,53 +1530,144 @@ function specTools() {
   const sc = $('specscrub');
   if (sc) sc.max = String(Math.max(1, specEnd()));
 }
-// the picker: a name, then that player's runs. it is the only way into a slot, so it
-// is also where a run arrives from the leaderboard
+// the picker. finding a run was the slow part of this: you had to know a name, type
+// all of it, wait, then read a flat list of forty. so it opens on the people you are
+// most likely to want, answers while you type, and lets you cut the list down by mode
+let SPK = { who: null, rows: [], mode: 0, sort: 'best', q: '', cache: {} };
+async function specSuggest() {
+  const seen = {}, out = [];
+  if (me && me.id) { seen[me.id] = 1; out.push({ id: me.id, username: me.username, tag: 'you' }); }
+  for (const m of [10, 20, 30]) {
+    let rows = [];
+    try { rows = await fetchBoard(m, 'all'); } catch (e) { rows = []; }
+    rows.forEach(r => {
+      if (!r.uid || r.rnk > 4 || seen[r.uid]) return;
+      seen[r.uid] = 1;
+      out.push({ id: r.uid, username: r.username, tag: '#' + r.rnk + ' · ' + m + 's' });
+    });
+  }
+  return out.slice(0, 10);
+}
+function specPeopleHTML(rows, head) {
+  if (!rows.length) return '<div class="empty">nobody by that name</div>';
+  return '<div class="sphead">' + head + '</div>' + rows.map(p =>
+    '<button class="spp" data-pid="' + p.id + '" data-pn="' + esc(p.username) + '">' +
+    '<b>' + esc(p.username) + '</b>' + (p.tag ? '<i>' + esc(p.tag) + '</i>' : '') + '</button>').join('');
+}
+function specBindPeople() {
+  document.querySelectorAll('[data-pid]').forEach(b =>
+    b.onclick = () => specRuns(b.dataset.pid, b.dataset.pn));
+}
 function specPick(i) {
   SPEC.pick = i;
+  SPK = { who: null, rows: [], mode: 0, sort: 'best', q: '', cache: SPK.cache || {} };
   const ov = document.createElement('div');
   ov.id = 'specpick';
-  ov.innerHTML = '<div class="spbox"><h4>WHOSE RUN?</h4>' +
+  ov.innerHTML = '<div class="spbox"><div class="sptop"><h4 id="sptitle">WHOSE RUN?</h4>' +
+    '<button class="small" id="spcan">✕</button></div>' +
     '<input id="spq" class="uc" maxlength="16" placeholder="SEARCH A USERNAME" autocomplete="off" spellcheck="false">' +
-    '<div id="spres"><div class="empty">type a name</div></div>' +
-    '<button class="ghost" id="spcan">Cancel</button></div>';
+    '<div id="spres"><div class="waiting">loading…</div></div></div>';
   ov.onclick = e => { if (e.target === ov) ov.remove(); };
   ($('specfull') || field).appendChild(ov);
   $('spcan').onclick = () => ov.remove();
+  specSuggest().then(rows => {
+    if (!$('spres') || SPK.who || SPK.q) return;
+    $('spres').innerHTML = specPeopleHTML(rows, 'TOP OF THE BOARDS');
+    specBindPeople();
+  });
   const q = $('spq');
   q.focus();
   let tmr = 0;
+  const run = async () => {
+    const v = SPK.q;
+    if (!v) {
+      const rows = await specSuggest();
+      if (!$('spres') || SPK.q) return;
+      $('spres').innerHTML = specPeopleHTML(rows, 'TOP OF THE BOARDS');
+      return specBindPeople();
+    }
+    // a query already answered is answered again instantly, which is most of typing
+    if (SPK.cache[v]) {
+      if (!$('spres')) return;
+      $('spres').innerHTML = specPeopleHTML(SPK.cache[v], 'PLAYERS');
+      return specBindPeople();
+    }
+    const mine = ++SPEC.sq;
+    const r = await rpc('search_all', { q: v }).catch(() => null);
+    if (mine !== SPEC.sq || !$('spres')) return;
+    const rows = r && r.ok ? await r.json() : [];
+    SPK.cache[v] = rows;
+    if (SPK.q !== v) return;
+    $('spres').innerHTML = specPeopleHTML(rows, 'PLAYERS');
+    specBindPeople();
+  };
   q.oninput = () => {
+    SPK.q = q.value.trim(); SPK.who = null;
+    const t = $('sptitle'); if (t) t.textContent = 'WHOSE RUN?';
     clearTimeout(tmr);
-    const v = q.value.trim();
-    if (!v) { $('spres').innerHTML = '<div class="empty">type a name</div>'; return; }
-    tmr = setTimeout(async () => {
-      const mine = ++SPEC.sq;
-      const r = await rpc('search_all', { q: v }).catch(() => null);
-      if (mine !== SPEC.sq || !$('spres')) return;
-      const rows = r && r.ok ? await r.json() : [];
-      $('spres').innerHTML = rows.length
-        ? rows.map(p => '<button class="spp" data-pid="' + p.id + '" data-pn="' + esc(p.username) + '">' + esc(p.username) + '</button>').join('')
-        : '<div class="empty">nobody by that name</div>';
-      document.querySelectorAll('[data-pid]').forEach(b => b.onclick = () => specRuns(b.dataset.pid, b.dataset.pn));
-    }, 220);
+    // short enough that the list keeps up with typing, long enough not to spam
+    tmr = setTimeout(run, SPK.cache[SPK.q] ? 0 : 110);
+    if (SPK.cache[SPK.q] || !SPK.q) run();
+  };
+  q.onkeydown = e => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      const first = document.querySelector('.spp, .sprun');
+      if (first) first.click();
+    }
   };
 }
 async function specRuns(id, name) {
   const box = $('spres');
   if (!box) return;
+  SPK.who = { id, name };
+  const t = $('sptitle'); if (t) t.textContent = name.toUpperCase();
   box.innerHTML = '<div class="waiting">loading…</div>';
   const r = await rpc('player_runs', { p_id: id }).catch(() => null);
   const rows = r && r.ok ? await r.json() : [];
-  if (!$('spres')) return;
-  if (!rows.length) { box.innerHTML = '<div class="empty">' + esc(name) + ' has no recorded runs</div>'; return; }
-  box.innerHTML = '<div class="spruns">' + rows.map(x =>
-    '<button class="sprun" data-rid="' + x.id + '"><b>' + x.score + '</b>' +
-    '<span>' + x.mode + 's</span><i>' + (x.misses | 0) + ' missed</i>' +
-    '<u>' + fmtJoined(x.made) + '</u></button>').join('') + '</div>';
+  if (!$('spres') || !SPK.who || SPK.who.id !== id) return;
+  SPK.rows = rows; SPK.mode = 0; SPK.sort = 'best';
+  specRunsRender();
+}
+function specRunsRender() {
+  const box = $('spres');
+  if (!box || !SPK.who) return;
+  if (!SPK.rows.length) {
+    box.innerHTML = '<div class="empty">' + esc(SPK.who.name) + ' has no recorded runs</div>' +
+      '<button class="small spback" id="spback">← someone else</button>';
+    $('spback').onclick = () => { SPK.who = null; $('spq').focus(); $('spq').oninput(); };
+    return;
+  }
+  const have = {};
+  SPK.rows.forEach(r => { have[r.mode] = 1; });
+  const chips = '<div class="spfil">' +
+    '<button class="spf' + (SPK.mode === 0 ? ' on' : '') + '" data-fm="0">all</button>' +
+    [10, 20, 30].filter(m => have[m]).map(m =>
+      '<button class="spf' + (SPK.mode === m ? ' on' : '') + '" data-fm="' + m + '">' + m + 's</button>').join('') +
+    '<span class="spgap"></span>' +
+    '<button class="spf' + (SPK.sort === 'best' ? ' on' : '') + '" data-fs="best">best</button>' +
+    '<button class="spf' + (SPK.sort === 'new' ? ' on' : '') + '" data-fs="new">newest</button>' +
+    '</div>';
+  let rows = SPK.rows.filter(r => !SPK.mode || r.mode === SPK.mode);
+  rows = rows.slice().sort(SPK.sort === 'best'
+    ? (a, b) => b.score - a.score || Date.parse(b.made) - Date.parse(a.made)
+    : (a, b) => Date.parse(b.made) - Date.parse(a.made));
+  // the best in each mode is the run people are usually after, so it says so
+  const top = {};
+  SPK.rows.forEach(r => { if (!top[r.mode] || r.score > top[r.mode]) top[r.mode] = r.score; });
+  box.innerHTML = '<button class="small spback" id="spback">← someone else</button>' + chips +
+    '<div class="spruns">' + rows.map(x =>
+      '<button class="sprun" data-rid="' + x.id + '"><b>' + x.score + '</b>' +
+      '<span>' + x.mode + 's</span>' +
+      (x.score === top[x.mode] ? '<em>best</em>' : '') +
+      '<i>' + (x.misses | 0) + ' missed</i>' +
+      '<u>' + fmtJoined(x.made) + '</u></button>').join('') + '</div>';
+  $('spback').onclick = () => { SPK.who = null; $('spq').focus(); $('spq').oninput(); };
+  document.querySelectorAll('[data-fm]').forEach(b => b.onclick = () => { SPK.mode = +b.dataset.fm; specRunsRender(); });
+  document.querySelectorAll('[data-fs]').forEach(b => b.onclick = () => { SPK.sort = b.dataset.fs; specRunsRender(); });
   document.querySelectorAll('[data-rid]').forEach(b => b.onclick = async () => {
     b.disabled = true;
-    const ok = await specLoad(SPEC.pick, b.dataset.rid, name);
+    const ok = await specLoad(SPEC.pick, b.dataset.rid, SPK.who.name);
     const ov = $('specpick');
     if (ok && ov) ov.remove();
     else if (!ok) b.disabled = false;
