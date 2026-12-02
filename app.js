@@ -1729,6 +1729,7 @@ function specSlotHTML(i) {
   if (!sl) return '';
   const r = sl.row, st = sl.stats, col = SPEC_COL[sl.ci];
   // name the look, so a board in unfamiliar colours is explained rather than puzzling
+  const wh = sl.what ? ' \u00b7 what if: ' + esc(sl.what) : '';
   const lk = SPEC.show.own && sl.look && sl.look.named
     ? ' \u00b7 ' + esc([sl.look.thName, sl.look.palName].filter(Boolean).join(' ')) : '';
   const kps = SPEC.show.kps ? '<div class="skps"><i></i><span class="kpsn">0.0</span></div>' : '';
@@ -1747,7 +1748,7 @@ function specSlotHTML(i) {
   return '<div class="sslot" data-slot="' + i + '" style="--sc:' + col + '">' +
     '<div class="shead"><u class="sdot"></u><b>' + esc(r.username || '') + '</b>' +
     '<span class="ssc"><u class="live">0</u> / ' + r.score + '</span>' +
-    '<span class="sdim">' + r.mode + 's · ' + (r.misses | 0) + ' missed' + lk + '</span>' +
+    '<span class="sdim">' + r.mode + 's · ' + (r.misses | 0) + ' missed' + lk + wh + '</span>' +
     '<button class="small sx" data-drop="' + i + '" title="remove">×</button></div>' +
     '<div class="sbody">' + kps + '<canvas class="scv"></canvas></div>' +
     strip + graph + stats + '</div>';
@@ -1772,35 +1773,61 @@ const SPEC_ROWS = [
       ? (sl.stats.worst.a + 1) + '\u2192' + (sl.stats.worst.b + 1) + ' ' + Math.round(sl.stats.worst.v) + 'ms'
       : '\u2013', hi: 0 }
 ];
-// what a run would have come to under one changed circumstance. the tile order is
-// fixed by the seed and every press is on record, so these are arithmetic on what
-// actually happened, not a model of it
-function specWhatIf(sl) {
-  const sim = sl.sim, secs = sim.ms / 1000, st = sl.stats;
-  // every press they made, counted as if none of them had cost a freeze: a miss is a
-  // wrong lane, and the presses swallowed by the freeze after it would have landed
-  const noFreeze = sim.ev.length;
-  // the best second they actually managed, held for the whole run
-  const atPeak = Math.round(st.peak * secs);
-  // the gaps they beat half the time, held throughout
+// a what-if is a real recording with its timings rewritten, then put back through the
+// same simulator. the tile order comes from the seed, so the result is a run that could
+// have happened on those exact tiles rather than a curve drawn to look plausible
+function specWhatRp(sl, o) {
+  const sim = sl.sim, dur = sim.ms;
   const hits = sim.ev.filter(e => e.k === 'h');
   const gaps = [];
   for (let i = 1; i < hits.length; i++) gaps.push(hits[i].t - hits[i - 1].t);
-  gaps.sort((a, b) => a - b);
-  const med = gaps.length ? gaps[Math.floor(gaps.length / 2)] : 0;
-  const atMed = med > 0 ? Math.round(sim.ms / med) : 0;
-  // what the hesitation cost: the slowest tenth pulled back to the median
-  let saved = 0;
-  const cut = gaps.length ? gaps[Math.floor(gaps.length * 0.9)] : 0;
-  gaps.forEach(g => { if (g > cut) saved += g - med; });
-  const noDither = med > 0 ? sl.row.score + Math.floor(saved / med) : sl.row.score;
-  return [
-    { k: 'no misses', v: noFreeze, why: 'every press lands' },
-    { k: 'no dithering', v: noDither, why: 'slowest tenth pulled to your median' },
-    { k: 'median pace held', v: atMed, why: Math.round(med) + 'ms every tile' },
-    { k: 'best second held', v: atPeak, why: st.peak + ' keys/s for ' + secs + 's' }
-  ];
+  const sorted = gaps.slice().sort((a, b) => a - b);
+  const med = sorted.length ? sorted[Math.floor(sorted.length / 2)] : 200;
+  const p90 = sorted.length ? sorted[Math.floor(sorted.length * 0.9)] : med;
+  const t0 = hits.length ? hits[0].t : 0;
+  let times = [];
+  if (o.peak && sl.stats.peak > 0) {
+    const iv = 1000 / sl.stats.peak;
+    for (let t = t0; t < dur; t += iv) times.push(t);
+  } else if (o.median && med > 0) {
+    for (let t = t0; t < dur; t += med) times.push(t);
+  } else {
+    // every press they made, or only the ones that were on target
+    const src = (o.nomiss ? sim.ev : hits).map(e => e.t).sort((a, b) => a - b);
+    if (o.nodither && src.length) {
+      // the slowest gaps pulled back to the median, the rest left alone, and
+      // everything after a shortened gap moves up with it
+      times = [src[0]];
+      for (let i = 1; i < src.length; i++) {
+        const g = src[i] - src[i - 1];
+        times.push(times[i - 1] + (g > p90 ? med : g));
+      }
+      times = times.filter(t => t < dur);
+    } else times = src;
+  }
+  // each press lands on the lane the run was asking for, which is what makes it a hit
+  const pr = [];
+  times.forEach((t, i) => {
+    const lane = sim.lanes[i];
+    if (t < dur && lane !== undefined) pr.push(Math.round(t), lane);
+  });
+  return { s: sl.rp ? sl.rp.s : 0, d: sl.rp ? sl.rp.d : sl.row.mode, p: pr };
 }
+function specWhatSim(sl, o) {
+  if (!sl.rp) return null;
+  const key = [o.nomiss ? 1 : 0, o.nodither ? 1 : 0, o.median ? 1 : 0, o.peak ? 1 : 0].join('');
+  if (sl._wk === key && sl._ws) return sl._ws;
+  const sim = specSim(specWhatRp(sl, o));
+  sl._wk = key; sl._ws = sim;
+  return sim;
+}
+function specAnyWhat(o) { return !!(o && (o.nomiss || o.nodither || o.median || o.peak)); }
+const SPEC_WOPT = [
+  { k: 'nomiss', label: 'no misses', why: 'every press lands' },
+  { k: 'nodither', label: 'no dithering', why: 'slowest tenth pulled to the median' },
+  { k: 'median', label: 'median pace held', why: 'their usual gap, throughout' },
+  { k: 'peak', label: 'best second held', why: 'their best rate, throughout' }
+];
 function specTableHTML(k) {
   const runs = specFilled();
   if (!runs.length) {
@@ -1828,23 +1855,84 @@ function specTableHTML(k) {
     '<div class="cbody tbody"><table class="ctab"><tr><th></th>' +
     runs.map(sl => '<td class="cth" style="--sc:' + SPEC_COL[sl.ci] + '">' +
       esc((sl.row.username || '').slice(0, 8)) + '</td>').join('') + '</tr>' + rows + '</table>' +
-    specWhatIfHTML(runs) + '</div></div>';
+    specWhatIfHTML(runs, k) + '</div></div>';
 }
-function specWhatIfHTML(runs) {
-  const sets = runs.map(specWhatIf);
+function specWhatIfHTML(runs, k) {
+  const pn = SPEC.charts[k];
+  const o = pn.opts || (pn.opts = { nomiss: false, nodither: false, median: false, peak: false });
+  const on = specAnyWhat(o);
+  const sw = SPEC_WOPT.map(w =>
+    '<button class="wopt' + (o[w.k] ? ' on' : '') + '" data-wopt="' + k + ':' + w.k + '">' +
+    '<b>' + w.label + '</b><i>' + w.why + '</i></button>').join('');
   let rows = '';
-  sets[0].forEach((_, i) => {
-    const vals = sets.map(w => w[i].v), best = Math.max.apply(null, vals);
-    rows += '<tr><th>' + sets[0][i].k + ' <i>' + esc(sets[0][i].why) + '</i></th>' +
-      vals.map((v, j) => '<td' + (vals.length > 1 && v === best ? ' class="win"' : '') +
-        ' style="--sc:' + SPEC_COL[runs[j].ci] + '">' + v +
-        '<u>' + (v - runs[j].row.score >= 0 ? '+' : '') + (v - runs[j].row.score) + '</u></td>').join('') + '</tr>';
+  runs.forEach(sl => {
+    const sim = on ? specWhatSim(sl, o) : null;
+    const was = sl.row.score, now = sim ? sim.score : was, d = now - was;
+    rows += '<tr><th style="--sc:' + SPEC_COL[sl.ci] + '" class="cth">' +
+      esc((sl.row.username || '').slice(0, 10)) + '</th>' +
+      '<td>' + was + '</td><td class="' + (d > 0 ? 'win' : '') + '">' + now +
+      '<u>' + (d >= 0 ? '+' : '') + d + '</u></td></tr>';
   });
   return '<div class="cwhat"><h5>WHAT IF</h5>' +
-    '<table class="ctab wtab"><tr><th></th>' +
-    runs.map(sl => '<td class="cth" style="--sc:' + SPEC_COL[sl.ci] + '">' +
-      esc((sl.row.username || '').slice(0, 8)) + '</td>').join('') + '</tr>' + rows + '</table>' +
-    '<div class="empty">counted from the run, not predicted</div></div>';
+    '<div class="wopts">' + sw + '</div>' +
+    '<table class="ctab wtab"><tr><th></th><td class="cth">ran</td><td class="cth">would</td></tr>' +
+    rows + '</table>' +
+    '<div class="wgwrap"><canvas class="wcv"></canvas></div>' +
+    (on ? '<div class="wgo">' + runs.map(sl =>
+      '<button class="small wplay" data-wplay="' + k + ':' + sl.ci + '">\u25b6 watch ' +
+      esc((sl.row.username || '').slice(0, 9)) + '</button>').join('') + '</div>' : '') +
+    '<div class="empty">' + (on ? 'rebuilt on the same tiles, then simulated'
+      : 'switch one on to see the run it would have been') + '</div></div>';
+}
+// the real climb against the one that did not happen
+function specWhatGraph(pn, cv) {
+  const ctx = cv.__c || (cv.__c = cv.getContext('2d'));
+  const d = Math.min(devicePixelRatio || 1, 2);
+  const r = cv.getBoundingClientRect();
+  if (!r.width || !r.height) return;
+  cv.width = Math.round(r.width * d); cv.height = Math.round(r.height * d);
+  ctx.setTransform(d, 0, 0, d, 0, 0);
+  const w = r.width, h = r.height, pad = { l: 28, r: 8, t: 8, b: 16 };
+  const gw = w - pad.l - pad.r, gh = h - pad.t - pad.b;
+  ctx.clearRect(0, 0, w, h);
+  const runs = specFilled();
+  if (!runs.length) return;
+  const o = pn.opts || {}, on = specAnyWhat(o);
+  const span = specEnd() || 1;
+  const lines = [];
+  runs.forEach(sl => {
+    lines.push({ c: sl.scurve, col: SPEC_COL[sl.ci], dash: false });
+    if (on) {
+      const sim = specWhatSim(sl, o);
+      if (sim) lines.push({ c: specScoreCurve(sim), col: SPEC_COL[sl.ci], dash: true });
+    }
+  });
+  let hi = 1;
+  lines.forEach(l => l.c.forEach(v => { if (v > hi) hi = v; }));
+  hi = Math.ceil(hi / 10) * 10;
+  ctx.font = "700 8px 'JetBrains Mono',ui-monospace,monospace";
+  ctx.strokeStyle = 'rgba(255,255,255,.06)'; ctx.fillStyle = 'rgba(255,255,255,.3)';
+  ctx.textAlign = 'right'; ctx.textBaseline = 'middle';
+  for (let i = 0; i <= 2; i++) {
+    const v = hi * i / 2, y = pad.t + gh - (v / hi) * gh;
+    ctx.beginPath(); ctx.moveTo(pad.l, y + .5); ctx.lineTo(pad.l + gw, y + .5); ctx.stroke();
+    ctx.fillText(String(Math.round(v)), pad.l - 4, y);
+  }
+  lines.forEach(l => {
+    ctx.strokeStyle = l.col; ctx.lineWidth = l.dash ? 1.6 : 1;
+    ctx.globalAlpha = l.dash ? 1 : .38;
+    ctx.setLineDash(l.dash ? [4, 3] : []);
+    ctx.beginPath();
+    l.c.forEach((v, i) => {
+      const x = pad.l + (i / (l.c.length - 1)) * gw, y = pad.t + gh - (v / hi) * gh;
+      i ? ctx.lineTo(x, y) : ctx.moveTo(x, y);
+    });
+    ctx.stroke();
+  });
+  ctx.setLineDash([]); ctx.globalAlpha = 1;
+  ctx.textAlign = 'left'; ctx.textBaseline = 'top';
+  ctx.fillStyle = 'rgba(255,255,255,.35)';
+  ctx.fillText(on ? 'faint = ran, bold = would have' : 'faint = as it ran', pad.l + 2, pad.t + 1);
 }
 // nine cells: how long each hand movement takes. the diagonal is a repeated lane
 function specMatrixHTML(k) {
@@ -1941,6 +2029,8 @@ function specRender() {
   SPEC.charts.forEach((pn, k) => {
     const box = slots.querySelector('[data-chart="' + k + '"]');
     if (!box) return;
+    const wcv = box.querySelector('.wcv');
+    if (wcv) requestAnimationFrame(() => specWhatGraph(pn, wcv));
     pn.cv = box.querySelector('.ccv');
     if (!pn.cv) { pn.ctx = null; return; }
     specSizeChart(pn);
@@ -1970,6 +2060,19 @@ function specRender() {
       specFilled().forEach(r => { pn.hide[r.ci] = r.ci !== +ci; });
     } else pn.hide[+ci] = !pn.hide[+ci];
     specRender();
+  });
+  slots.querySelectorAll('[data-wopt]').forEach(b => b.onclick = () => {
+    const [k, key] = b.dataset.wopt.split(':');
+    const o = SPEC.charts[+k].opts;
+    o[key] = !o[key];
+    // one pace can be held at a time, so choosing one puts the other down
+    if (key === 'peak' && o.peak) o.median = false;
+    if (key === 'median' && o.median) o.peak = false;
+    specRender();
+  });
+  slots.querySelectorAll('[data-wplay]').forEach(b => b.onclick = () => {
+    const [k, ci] = b.dataset.wplay.split(':');
+    specWatchWhat(+k, +ci);
   });
   slots.querySelectorAll('[data-cdrop]').forEach(b => b.onclick = () => {
     SPEC.charts.splice(+b.dataset.cdrop, 1);
@@ -2226,7 +2329,7 @@ async function specLoad(i, rid, name) {
   SPEC.slots[i] = {
     row: { username: row.username || name, score: row.score, mode: row.mode, misses: sim.misses, made: row.created_at },
     sim, stats: specStats(sim), curve: specCurve(sim), scurve: specScoreCurve(sim), peak: 0, ci: i,
-    look: specLook(row.replay)
+    look: specLook(row.replay), rp: row.replay
   };
   // two keys landing a few milliseconds apart make the rate briefly enormous, and
   // scaling the graph to that one spike flattens the whole run. the axis goes to what
@@ -2237,13 +2340,38 @@ async function specLoad(i, rid, name) {
   specRender(); specTools(); specPlayBtn();
   return true;
 }
+// put the counterfactual on the board beside the real one and watch it play
+function specWatchWhat(k, ci) {
+  const pn = SPEC.charts[k], src = specFilled().filter(x => x.ci === ci)[0];
+  if (!pn || !src || !specAnyWhat(pn.opts)) return;
+  let i = specNextFree();
+  if (i < 0) {
+    // nothing free: the chart panel steps aside, since its own button sent us here
+    SPEC.charts.splice(k, 1);
+    i = specNextFree();
+    if (i < 0) return;
+  }
+  const rp = specWhatRp(src, pn.opts);
+  const sim = specSim(rp);
+  const nm = SPEC_WOPT.filter(w => pn.opts[w.k]).map(w => w.label).join(', ');
+  SPEC.slots[i] = {
+    row: { username: (src.row.username || '?') + ' \u2234', score: sim.score, mode: src.row.mode,
+      misses: sim.misses, made: null },
+    sim, stats: specStats(sim), curve: specCurve(sim), scurve: specScoreCurve(sim), peak: 0, ci: i,
+    look: src.look, rp, what: nm
+  };
+  const sorted = SPEC.slots[i].curve.slice().sort((a, b) => a - b);
+  SPEC.slots[i].peak = Math.max(4, Math.ceil(sorted[Math.floor(sorted.length * 0.97)] || 0));
+  SPEC.t = 0; SPEC.playing = false;
+  specRender(); specTools(); specPlayBtn();
+}
 // a traced run exists only in this tab, so analyse takes the recording itself
 function specLoadLocal(i, rp, name, score) {
   const sim = specSim(rp);
   SPEC.slots[i] = {
     row: { username: name, score: score, mode: rp.d, misses: sim.misses, made: null },
     sim, stats: specStats(sim), curve: specCurve(sim), scurve: specScoreCurve(sim), peak: 0, ci: i,
-    look: specLook(rp)
+    look: specLook(rp), rp: rp
   };
   const sorted = SPEC.slots[i].curve.slice().sort((a, b) => a - b);
   SPEC.slots[i].peak = Math.max(4, Math.ceil(sorted[Math.floor(sorted.length * 0.97)] || 0));
