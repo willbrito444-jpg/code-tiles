@@ -1562,6 +1562,10 @@ function specFrame() {
   const sc = $('specscrub');
   if (sc && document.activeElement !== sc) sc.value = String(Math.round(SPEC.t));
 }
+function specPlayBtn() {
+  const b = $('specplay');
+  if (b) { b.classList.toggle('on', SPEC.playing); b.innerHTML = SPEC.playing ? '\u275a\u275a' : '\u25b6'; }
+}
 function specFilled() { return SPEC.slots.filter(Boolean); }
 function specNextFree() { for (let i = 0; i < SPEC_MAX; i++) if (!SPEC.slots[i]) return i; return -1; }
 function specSlotHTML(i) {
