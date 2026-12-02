@@ -1683,7 +1683,11 @@ async function specLoad(i, rid, name) {
     row: { username: row.username || name, score: row.score, mode: row.mode, misses: sim.misses, made: row.created_at },
     sim, stats: specStats(sim), curve: specCurve(sim), peak: 0
   };
-  SPEC.slots[i].peak = Math.max(4, Math.ceil(Math.max.apply(null, SPEC.slots[i].curve)));
+  // two keys landing a few milliseconds apart make the rate briefly enormous, and
+  // scaling the graph to that one spike flattens the whole run. the axis goes to what
+  // they actually sustained, and the rare spike is simply drawn at the ceiling
+  const sorted = SPEC.slots[i].curve.slice().sort((a, b) => a - b);
+  SPEC.slots[i].peak = Math.max(4, Math.ceil(sorted[Math.floor(sorted.length * 0.97)] || 0));
   SPEC.t = 0; SPEC.playing = false;
   specRender(); specTools(); specPlayBtn();
   return true;
