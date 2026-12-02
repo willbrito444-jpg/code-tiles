@@ -1690,7 +1690,7 @@ function specRender() {
   let html = '';
   SPEC.slots.forEach((s, i) => { if (s) html += specSlotHTML(i); });
   SPEC.charts.forEach((pn, k) => { html += specChartHTML(k); });
-  if (!html) html = '<div class="sslot empty"><button class="sadd" data-add="1">\U0001F50D pick a run to watch</button></div>';
+  if (!html) html = '<div class="sslot empty"><button class="sadd" data-add="1">🔍 pick a run to watch</button></div>';
   slots.innerHTML = html;
   SPEC.slots.forEach((sl, i) => {
     if (!sl) return;
@@ -1752,13 +1752,13 @@ function specTools() {
   if (!t) return;
   const room = specCount() < SPEC_MAX;
   const chip = (k, on, label) => '<button class="schip' + (on ? ' on' : '') + '" data-tog="' + k + '">' + label + '</button>';
-  t.innerHTML = chip('kps', SPEC.show.kps, '\U0001F525 keys/s') +
+  t.innerHTML = chip('kps', SPEC.show.kps, '🔥 keys/s') +
     chip('strip', SPEC.show.strip, '\u2630 input') +
-    chip('graph', SPEC.show.graph, '\U0001F4C8 pace') +
-    chip('stats', SPEC.show.stats, '\U0001F4CA stats') +
+    chip('graph', SPEC.show.graph, '📈 pace') +
+    chip('stats', SPEC.show.stats, '📊 stats') +
     '<span class="sgap"></span>' +
     (room ? '<button class="schip addchip" id="specadd">\u2795 add a run</button>' +
-            '<button class="schip addchip addc" id="specaddc">\U0001F4C9 add a chart</button>' : '');
+            '<button class="schip addchip addc" id="specaddc">📉 add a chart</button>' : '');
   t.querySelectorAll('[data-tog]').forEach(b => b.onclick = () => {
     SPEC.show[b.dataset.tog] = !SPEC.show[b.dataset.tog];
     specTools(); specRender();
