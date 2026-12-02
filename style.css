@@ -1024,7 +1024,8 @@ button.locked::after { content:' \1f512'; font-size:10px; }
 #specslots.n3 .sgraph, #specslots.n4 .sgraph { height:76px; flex:0 0 76px; }
 #specslots.n4 .sstats > div { flex:1 1 44px; padding:4px 5px; }
 #specslots.n4 .sstats b { font-size:14px; }
-#specslots.n3 .shead .sdim, #specslots.n4 .shead .sdim { display:none; }
+#specslots.n3 .sslot:not(.schart) .shead .sdim,
+#specslots.n4 .sslot:not(.schart) .shead .sdim { display:none; }
 #specslots.n4 .skps { width:20px; flex:0 0 20px; }
 .sslot { display:flex; flex-direction:column; gap:7px; background:rgba(14,20,27,.72); border:1px solid #222b35;
   border-radius:12px; padding:10px; min-width:0; min-height:0; }
@@ -1172,6 +1173,7 @@ button.locked::after { content:' \1f512'; font-size:10px; }
 .trgap { min-width:42px; font-weight:800; font-size:12px; color:var(--dim); }
 .trgap.up { color:#4ade80; }
 .trgap.dn { color:#ff7b72; }
+.trnote { font-size:11px; color:var(--dim); }
 .trend { display:flex; align-items:center; justify-content:center; gap:18px; margin:14px 0 4px; }
 .tre { display:flex; flex-direction:column; align-items:center; min-width:86px; padding:10px 14px;
   border-radius:12px; background:rgba(255,255,255,.04); border:1px solid rgba(255,255,255,.08); }
@@ -1181,3 +1183,33 @@ button.locked::after { content:' \1f512'; font-size:10px; }
 .tre.win b { color:#4ade80; }
 .trv { font-size:11px; color:var(--dim); }
 @media (max-width:620px) { .trrail { width:92px; } #mpbar.tr { gap:7px; font-size:10px; } }
+
+/* ---------- a chart in a slot of its own ---------- */
+.sslot.schart { --sc:#8b9bb4; }
+.schart .shead .cdot { border-radius:2px; background:linear-gradient(135deg,#5cc8ff,#c084fc);
+  box-shadow:0 0 8px rgba(192,132,252,.5); }
+.schart .shead b { letter-spacing:.1em; font-size:11px; color:#cdd7e4; }
+.cbody { flex:1 1 auto; min-height:120px; min-width:0; position:relative; }
+.ccv { width:100%; height:100%; display:block; cursor:crosshair; }
+/* the controls sit under the chart, where you change what it is showing you */
+.cfoot { display:flex; flex-direction:column; gap:5px; border-top:1px solid #1c242e; padding-top:6px; }
+.cmets, .clines { display:flex; flex-wrap:wrap; gap:4px; }
+.cmet { background:rgba(255,255,255,.04); border:1px solid #28313c; color:var(--dim);
+  border-radius:6px; padding:3px 7px; font:800 9px/1 'JetBrains Mono',monospace;
+  letter-spacing:.06em; cursor:pointer; transition:.12s; }
+.cmet:hover { border-color:#3d4a59; color:var(--fg); }
+.cmet.on { background:rgba(192,132,252,.18); border-color:rgba(192,132,252,.6); color:#eadcff; }
+.cline { display:flex; align-items:center; gap:5px; background:rgba(255,255,255,.04);
+  border:1px solid #28313c; color:var(--fg); border-radius:6px; padding:3px 7px;
+  font:700 9.5px/1 'JetBrains Mono',monospace; cursor:pointer; transition:.12s; }
+.cline i { width:8px; height:3px; border-radius:2px; background:var(--sc,#5cc8ff); flex:0 0 8px; }
+.cline:hover { border-color:#3d4a59; }
+.cline.off { color:#4d5764; border-style:dashed; }
+.cline.off i { background:#3a4350; box-shadow:none; }
+.cnone { font-size:9.5px; color:#4d5764; }
+#specslots.n4 .cfoot { gap:3px; padding-top:4px; }
+#specslots.n4 .cmet { padding:2px 5px; font-size:8.5px; }
+#specslots.n4 .cline { padding:2px 5px; font-size:9px; }
+.addchip.addc { background:linear-gradient(180deg,rgba(192,132,252,.22),rgba(192,132,252,.12));
+  border-color:rgba(192,132,252,.55); color:#eadcff; animation:none; }
+.addchip.addc:hover { background:rgba(192,132,252,.34); border-color:#c084fc; color:#fff; }
