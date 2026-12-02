@@ -184,39 +184,31 @@ function sfxBack() {
   } catch (e) {}
 }
 /* ---- the menu music ----
-   composed rather than generated: 32 bars in D minor at 90bpm, written out below and
-   rendered once into a stereo buffer that then loops. rendering offline buys a proper
-   mix (reverb bus, stereo delay, compressor) for no per-frame cost, and looping one
-   buffer means moving between menus never restarts the piece. the render's tail is
-   folded back over its own head, so the loop point has no seam. */
+   a tactical loop rather than a tune: 32 bars at 112bpm built on a sixteenth-note
+   ostinato that never stops, written out below and rendered once into a stereo
+   buffer that then loops. the harmony barely moves; what changes across the 32
+   bars is the filter, the percussion and the texture, which is what makes a pulse
+   feel like an operation under way rather than a melody. rendering offline buys
+   the delay bus and the compressor for no per-frame cost, and looping one buffer
+   means moving between menus never restarts it. the render's tail is folded back
+   over its own head, so the loop point has no seam. */
 const MUSIC = { pcm: null, buf: null, src: null, g: null, on: false, busy: false };
 let MUSICON = ls.get('codeTilesMusic', '1') !== '0';
-const MUS_SR = 24000, MUS_BPM = 90;
-const MUS_BEAT = 60 / MUS_BPM, MUS_BAR = MUS_BEAT * 4, MUS_8TH = MUS_BEAT / 2;
-const MUS_BARS = 32, MUS_LOOP = MUS_BARS * MUS_BAR, MUS_TAIL = 4;
-// two bars each, round twice: Dm9 Bbmaj7 Fmaj7 Csus2 Dm9 Gm9 Bbmaj7 Asus4
-const MUS_PROG = [
-  { bass: 73.42, notes: [146.83, 220.00, 261.63, 329.63, 349.23] },
-  { bass: 58.27, notes: [116.54, 174.61, 220.00, 293.66] },
-  { bass: 87.31, notes: [174.61, 220.00, 261.63, 329.63] },
-  { bass: 65.41, notes: [130.81, 196.00, 293.66, 392.00] },
-  { bass: 73.42, notes: [146.83, 220.00, 261.63, 329.63, 349.23] },
-  { bass: 49.00, notes: [98.00, 146.83, 174.61, 220.00, 233.08] },
-  { bass: 58.27, notes: [116.54, 174.61, 220.00, 293.66] },
-  { bass: 55.00, notes: [110.00, 164.81, 220.00, 293.66] }
+const MUS_SR = 22050, MUS_BPM = 112;
+const MUS_BEAT = 60 / MUS_BPM, MUS_BAR = MUS_BEAT * 4, MUS_16TH = MUS_BEAT / 4;
+const MUS_BARS = 32, MUS_LOOP = MUS_BARS * MUS_BAR, MUS_TAIL = 3;
+const D3 = 146.83, F3 = 174.61, G3 = 196.00, A3 = 220.00, C4 = 261.63;
+// the whole piece stands on these two bars: sixteenths, 0 for a rest
+const MUS_SEQ = [
+  [D3, 0, D3, A3, 0, D3, C4, 0, D3, 0, A3, D3, 0, F3, 0, A3],
+  [D3, 0, D3, A3, 0, D3, C4, 0, D3, 0, A3, D3, 0, G3, 0, C4]
 ];
-// eight bars of eighth notes, 0 for a rest. played over bars 1-8 and 17-24 only, so it
-// stays a theme you look forward to rather than one you start resenting
-const MUS_MEL = [
-  [587.33, 0, 440.00, 0, 523.25, 0, 659.25, 0],
-  [698.46, 0, 0, 659.25, 587.33, 0, 0, 0],
-  [440.00, 0, 523.25, 0, 587.33, 0, 698.46, 0],
-  [659.25, 0, 0, 0, 523.25, 0, 0, 0],
-  [440.00, 0, 523.25, 0, 659.25, 0, 783.99, 0],
-  [698.46, 0, 0, 659.25, 523.25, 0, 0, 0],
-  [392.00, 0, 587.33, 0, 783.99, 0, 659.25, 0],
-  [587.33, 0, 0, 0, 0, 0, 0, 0]
-];
+// which sixteenths lean and which hold back. the accents are the whole difference
+// between a sequence that drives and one that idles
+const MUS_ACC = [0, 3, 6, 11, 13];
+// the floor underneath. D for most of the loop, Bb and C passing through without
+// the ostinato above ever moving off its own notes
+const MUS_ROOT = { d: 73.42, bb: 58.27, c: 65.41 };
 function musNoise(c, secs, decay) {
   const n = (c.sampleRate * secs) | 0, b = c.createBuffer(2, n, c.sampleRate);
   for (let ch = 0; ch < 2; ch++) {
@@ -225,81 +217,86 @@ function musNoise(c, secs, decay) {
   }
   return b;
 }
-// the lead: four sine partials falling away in level, which is a rounder, more
-// electric-piano sound than any single waveform, then an ADSR and a lowpass over it
-function musPluck(c, dest, hz, t, gate, amp) {
+// the pulse itself: one saw under a resonant lowpass, which is the whole of that
+// rounded analogue sequencer sound, with the envelope the brief asks for - 5ms up,
+// 140ms down to a hair of sustain, 60ms gone
+function musPulse(c, dest, hz, t, amp, cut) {
+  const o = c.createOscillator(), f = c.createBiquadFilter(), g = c.createGain();
+  o.type = 'sawtooth'; o.frequency.value = hz;
+  f.type = 'lowpass'; f.Q.value = 8;
+  // a little movement inside every note, so the filter breathes with the rhythm
+  f.frequency.setValueAtTime(cut, t);
+  f.frequency.exponentialRampToValueAtTime(Math.max(300, cut * 0.6), t + 0.16);
+  const S = Math.max(amp * 0.05, 0.00001), dEnd = t + 0.145;
+  g.gain.setValueAtTime(0.00001, t);
+  g.gain.linearRampToValueAtTime(amp, t + 0.005);
+  g.gain.exponentialRampToValueAtTime(S, dEnd);
+  g.gain.exponentialRampToValueAtTime(0.00001, dEnd + 0.06);
+  o.connect(f); f.connect(g); g.connect(dest);
+  o.start(t); o.stop(dEnd + 0.08);
+}
+// the sub: deep, held down, and never allowed to bloom into anything warm
+function musSub(c, dest, hz, t, len, amp) {
+  const o = c.createOscillator(), o2 = c.createOscillator(), g2 = c.createGain();
   const f = c.createBiquadFilter(), g = c.createGain();
-  f.type = 'lowpass'; f.frequency.value = 2200; f.Q.value = 0.7;
-  const S = Math.max(amp * 0.08, 0.00001);
+  o.type = 'sine'; o.frequency.value = hz;
+  o2.type = 'sine'; o2.frequency.value = hz * 2; g2.gain.value = 0.3;
+  f.type = 'lowpass'; f.frequency.value = 220; f.Q.value = 0.6;
   g.gain.setValueAtTime(0.00001, t);
-  g.gain.linearRampToValueAtTime(amp, t + 0.025);
-  g.gain.exponentialRampToValueAtTime(S, t + 0.475);
-  g.gain.setValueAtTime(S, t + gate);
-  g.gain.exponentialRampToValueAtTime(0.00001, t + gate + 0.65);
-  [[1, 1], [2, 0.3], [3, 0.11], [4, 0.045]].forEach(h => {
-    const o = c.createOscillator(), og = c.createGain();
-    o.type = 'sine'; o.frequency.value = hz * h[0]; og.gain.value = h[1];
-    o.connect(og); og.connect(f); o.start(t); o.stop(t + gate + 0.72);
-  });
-  f.connect(g); g.connect(dest);
+  g.gain.linearRampToValueAtTime(amp, t + 0.03);
+  g.gain.setValueAtTime(amp, t + len * 0.7);
+  g.gain.exponentialRampToValueAtTime(0.00001, t + len);
+  o.connect(f); o2.connect(g2); g2.connect(f); f.connect(g); g.connect(dest);
+  o.start(t); o2.start(t); o.stop(t + len + 0.02); o2.stop(t + len + 0.02);
 }
-// pads: layered partials, slow in and out, drifting gently across the stereo field
-function musPad(c, dest, hz, t, len, amp, bright, idx) {
-  const f = c.createBiquadFilter(), g = c.createGain(), pan = c.createStereoPanner();
-  f.type = 'lowpass'; f.Q.value = 0.5;
-  f.frequency.setValueAtTime(bright * 0.72, t);
-  f.frequency.linearRampToValueAtTime(bright, t + len * 0.55);
-  f.frequency.linearRampToValueAtTime(bright * 0.82, t + len + 2);
-  g.gain.setValueAtTime(0.00001, t);
-  g.gain.linearRampToValueAtTime(amp, t + 1.5);
-  g.gain.setValueAtTime(amp, t + len);
-  g.gain.linearRampToValueAtTime(0.00001, t + len + 2);
-  const lfo = c.createOscillator(), ld = c.createGain();
-  lfo.type = 'sine'; lfo.frequency.value = 0.045 + idx * 0.011;
-  ld.gain.value = 0.3;
-  lfo.connect(ld); ld.connect(pan.pan);
-  pan.pan.value = (idx % 2 ? 0.16 : -0.16);
-  lfo.start(t); lfo.stop(t + len + 2.1);
-  [[1, 1, 0], [2, 0.26, 3], [3, 0.085, -4]].forEach(h => {
-    const o = c.createOscillator(), og = c.createGain();
-    o.type = 'triangle'; o.frequency.value = hz * h[0]; o.detune.value = h[2];
-    og.gain.value = h[1];
-    o.connect(og); og.connect(f); o.start(t); o.stop(t + len + 2.1);
-  });
-  f.connect(g); g.connect(pan); pan.connect(dest);
-}
-// sub plus one octave up: the octave is what carries it on a laptop speaker
-function musBass(c, dest, hz, t, amp) {
-  const f = c.createBiquadFilter(), g = c.createGain();
-  f.type = 'lowpass'; f.frequency.value = 240; f.Q.value = 0.6;
-  g.gain.setValueAtTime(0.00001, t);
-  g.gain.linearRampToValueAtTime(amp, t + 0.035);
-  g.gain.exponentialRampToValueAtTime(0.00001, t + 0.58);
-  [[1, 1], [2, 0.36]].forEach(h => {
-    const o = c.createOscillator(), og = c.createGain();
-    o.type = 'sine'; o.frequency.value = hz * h[0]; og.gain.value = h[1];
-    o.connect(og); og.connect(f); o.start(t); o.stop(t + 0.62);
-  });
-  f.connect(g); g.connect(dest);
-}
+// a muted kick, felt rather than heard, which is what keeps it under the pulse
 function musKick(c, dest, t, amp) {
-  const o = c.createOscillator(), g = c.createGain();
+  const o = c.createOscillator(), g = c.createGain(), f = c.createBiquadFilter();
   o.type = 'sine';
-  o.frequency.setValueAtTime(112, t); o.frequency.exponentialRampToValueAtTime(44, t + 0.09);
+  o.frequency.setValueAtTime(96, t);
+  o.frequency.exponentialRampToValueAtTime(42, t + 0.085);
+  f.type = 'lowpass'; f.frequency.value = 180;
   g.gain.setValueAtTime(0.00001, t);
-  g.gain.linearRampToValueAtTime(amp, t + 0.007);
-  g.gain.exponentialRampToValueAtTime(0.00001, t + 0.3);
-  o.connect(g); g.connect(dest); o.start(t); o.stop(t + 0.32);
+  g.gain.linearRampToValueAtTime(amp, t + 0.006);
+  g.gain.exponentialRampToValueAtTime(0.00001, t + 0.2);
+  o.connect(f); f.connect(g); g.connect(dest);
+  o.start(t); o.stop(t + 0.22);
 }
-function musTick(c, dest, nb, t, amp, pan) {
-  const sN = c.createBufferSource(), f = c.createBiquadFilter(), g = c.createGain(), p = c.createStereoPanner();
-  sN.buffer = nb;
-  f.type = 'bandpass'; f.frequency.value = 5400; f.Q.value = 1.3;
+// metallic ticks: noise squeezed down to a sliver of spectrum, off to one side
+function musTick(c, dest, nb, t, amp, pan, hz) {
+  const s = c.createBufferSource(), f = c.createBiquadFilter();
+  const g = c.createGain(), p = c.createStereoPanner();
+  s.buffer = nb;
+  f.type = 'bandpass'; f.frequency.value = hz; f.Q.value = 14;
   g.gain.setValueAtTime(amp, t);
   g.gain.exponentialRampToValueAtTime(0.00001, t + 0.045);
   p.pan.value = pan;
-  sN.connect(f); f.connect(g); g.connect(p); p.connect(dest);
-  sN.start(t); sN.stop(t + 0.06);
+  s.connect(f); f.connect(g); g.connect(p); p.connect(dest);
+  s.start(t); s.stop(t + 0.05);
+}
+// the accent that reads as something having just happened: high, bright, brief
+function musBlip(c, dest, hz, t, amp, pan) {
+  const o = c.createOscillator(), g = c.createGain();
+  const f = c.createBiquadFilter(), p = c.createStereoPanner();
+  o.type = 'triangle'; o.frequency.value = hz;
+  f.type = 'bandpass'; f.frequency.value = hz; f.Q.value = 4;
+  g.gain.setValueAtTime(0.00001, t);
+  g.gain.linearRampToValueAtTime(amp, t + 0.008);
+  g.gain.exponentialRampToValueAtTime(0.00001, t + 0.34);
+  o.connect(f); f.connect(g); g.connect(p); p.connect(dest);
+  p.pan.value = pan;
+  o.start(t); o.stop(t + 0.36);
+}
+// the room the operation is happening in: a narrow band of noise, barely there
+function musAir(c, dest, nb, t, len, amp, hz) {
+  const s = c.createBufferSource(), f = c.createBiquadFilter(), g = c.createGain();
+  s.buffer = nb; s.loop = true;
+  f.type = 'bandpass'; f.frequency.value = hz; f.Q.value = 1.6;
+  g.gain.setValueAtTime(0.00001, t);
+  g.gain.linearRampToValueAtTime(amp, t + len * 0.45);
+  g.gain.linearRampToValueAtTime(0.00001, t + len);
+  s.connect(f); f.connect(g); g.connect(dest);
+  s.start(t); s.stop(t + len + 0.02);
 }
 // no AudioContext needed to render: this runs at load, while the page is still being
 // read, so the piece is sitting ready by the time anything is clicked
@@ -309,55 +306,61 @@ function musRender() {
   MUSIC.busy = true;
   try {
     const c = new OfflineAudioContext(2, Math.ceil((MUS_LOOP + MUS_TAIL) * MUS_SR), MUS_SR);
-    const dry = c.createGain(), send = c.createGain(), wet = c.createGain();
-    const verb = c.createConvolver(), comp = c.createDynamicsCompressor();
-    verb.buffer = musNoise(c, 2.0, 2.3);
-    wet.gain.value = 0.26; send.gain.value = 1;
-    comp.threshold.value = -18; comp.knee.value = 24; comp.ratio.value = 2.6;
-    comp.attack.value = 0.012; comp.release.value = 0.28;
-    send.connect(verb); verb.connect(wet);
-    dry.connect(comp); wet.connect(comp); comp.connect(c.destination);
-    // the lead gets a stereo delay of its own, an eighth to one side and a quarter
-    // to the other, low enough that it reads as space rather than as echoes
-    const lead = c.createGain(), ds = c.createGain();
-    ds.gain.value = 0.3; lead.connect(dry); lead.connect(send); lead.connect(ds);
-    [[MUS_8TH, -0.55, 0.22], [MUS_8TH * 2, 0.55, 0.18]].forEach(d => {
-      const dl = c.createDelay(1), fb = c.createGain(), pn = c.createStereoPanner();
-      dl.delayTime.value = d[0]; fb.gain.value = d[2]; pn.pan.value = d[1];
+    const dry = c.createGain(), comp = c.createDynamicsCompressor();
+    comp.threshold.value = -16; comp.knee.value = 20; comp.ratio.value = 3.2;
+    comp.attack.value = 0.006; comp.release.value = 0.18;
+    dry.connect(comp); comp.connect(c.destination);
+    // the ostinato gets a delay of its own: three sixteenths one way, five the
+    // other, quiet enough to read as depth rather than as echoes
+    const seqBus = c.createGain(), ds = c.createGain();
+    ds.gain.value = 0.26; seqBus.connect(dry); seqBus.connect(ds);
+    [[MUS_16TH * 3, -0.6, 0.26], [MUS_16TH * 5, 0.6, 0.2]].forEach(d => {
+      const dl = c.createDelay(1.5), fb = c.createGain(), lp = c.createBiquadFilter();
+      const lvl = c.createGain(), p = c.createStereoPanner();
+      dl.delayTime.value = d[0]; fb.gain.value = 0.22; p.pan.value = d[1];
+      lp.type = 'lowpass'; lp.frequency.value = 1600; lvl.gain.value = d[2];
       ds.connect(dl); dl.connect(fb); fb.connect(dl);
-      dl.connect(pn); pn.connect(dry); pn.connect(send);
+      dl.connect(lp); lp.connect(lvl); lvl.connect(p); p.connect(dry);
     });
-    const nb = musNoise(c, 0.1, 1.2);
+    const nb = musNoise(c, 0.25, 1.1), air = musNoise(c, 2.0, 0);
     for (let bar = 0; bar < MUS_BARS; bar++) {
-      const t0 = bar * MUS_BAR, second = bar >= 16, ch = MUS_PROG[(bar >> 1) % 8];
-      // pads change on the first bar of each pair and hold through the second
-      if (bar % 2 === 0) {
-        ch.notes.forEach((hz, i) =>
-          musPad(c, dry, hz, t0, MUS_BAR * 2, second ? 0.052 : 0.046, second ? 1500 : 1150, i));
-        ch.notes.forEach((hz, i) => { if (i < 2) musPad(c, send, hz, t0, MUS_BAR * 2, 0.02, 900, i + 1); });
+      const t0 = bar * MUS_BAR, seq = MUS_SEQ[bar % 2];
+      // the arrangement. everything is a function of where we are in the 32, and
+      // every curve meets itself at the seam, so the loop never lands on a step.
+      // the pulse never drops below 60 per cent: it is the one thing always there
+      const shape = 0.5 - 0.5 * Math.cos(Math.PI * 2 * bar / MUS_BARS);
+      const body = 0.6 + 0.4 * shape;
+      // two filter sweeps a loop, which is where most of the movement comes from
+      const swept = 0.5 - 0.5 * Math.cos(Math.PI * 4 * bar / MUS_BARS);
+      const cut = 900 + 620 * swept;
+      const drums = bar >= 6 && bar < 30 ? Math.min(1, (bar - 5) / 3, (30 - bar) / 2) : 0;
+      for (let st = 0; st < 16; st++) {
+        const hz = seq[st];
+        if (!hz) continue;
+        const acc = MUS_ACC.indexOf(st) >= 0;
+        musPulse(c, seqBus, hz, t0 + st * MUS_16TH,
+          (acc ? 0.15 : 0.085) * body, acc ? Math.min(1800, cut * 1.3) : cut);
       }
-      [0, 3, 5].forEach(st => musBass(c, dry, ch.bass, t0 + st * MUS_8TH, 0.2));
-      const mi = bar < 8 ? bar : (bar >= 16 && bar < 24 ? bar - 16 : -1);
-      if (mi >= 0) {
-        MUS_MEL[mi].forEach((hz, st) => {
-          if (!hz) return;
-          const t = t0 + st * MUS_8TH;
-          musPluck(c, lead, hz, t, MUS_8TH * 2, 0.22);
-          // the second time round the theme picks up an octave above it, quietly
-          if (second) musPluck(c, lead, hz * 2, t, MUS_8TH * 2, 0.055);
-        });
+      // the root moves three times in the whole loop and never takes the ostinato
+      // with it, which is what keeps the harmony from turning into a progression
+      const root = bar >= 16 && bar < 20 ? MUS_ROOT.bb : bar >= 24 && bar < 28 ? MUS_ROOT.c : MUS_ROOT.d;
+      musSub(c, dry, root, t0, MUS_BEAT * 1.7, 0.2 * body);
+      musSub(c, dry, root, t0 + MUS_BEAT * 2, MUS_BEAT * 1.7, 0.17 * body);
+      if (drums > 0) {
+        musKick(c, dry, t0, 0.17 * drums);
+        musKick(c, dry, t0 + MUS_BEAT * 2, 0.15 * drums);
+        [2, 6, 7, 10, 14].forEach((s2, k) =>
+          musTick(c, dry, nb, t0 + s2 * MUS_16TH, 0.021 * drums,
+            k % 2 ? 0.45 : -0.45, k % 2 ? 5200 : 3900));
       }
-      if (bar >= 8) {
-        const lvl = Math.min(1, (bar - 8) / 6);
-        musKick(c, dry, t0, 0.17 * lvl);
-        musKick(c, dry, t0 + MUS_BEAT * 2, 0.15 * lvl);
-        [1, 3, 5, 7].forEach((st, k) =>
-          musTick(c, dry, nb, t0 + st * MUS_8TH, 0.022 * lvl, k % 2 ? 0.38 : -0.38));
-      }
+      // a mark at the top of every fourth bar, with a second answering it
+      if (bar % 4 === 0 && bar >= 8 && bar < 30)
+        musBlip(c, seqBus, bar % 8 === 0 ? 587.33 : 783.99, t0, 0.05 * body, bar % 8 === 0 ? -0.35 : 0.35);
+      if (bar % 8 === 4) musAir(c, dry, air, t0, MUS_BAR * 4, 0.013 * body, bar % 16 === 4 ? 1400 : 2300);
     }
     c.startRendering().then(r => {
-      // fold the tail back over the head: the reverb and the last pad carry across the
-      // loop point instead of being cut off at it
+      // fold the tail back over the head: the delay and the last sub carry across
+      // the loop point instead of being cut off at it
       const n = Math.round(MUS_LOOP * MUS_SR), pcm = [];
       for (let k = 0; k < 2; k++) {
         const src = r.getChannelData(k), dst = new Float32Array(n);
@@ -394,7 +397,7 @@ function musicStart() {
   MUSIC.on = true;
   MUSIC.g.gain.cancelScheduledValues(t);
   MUSIC.g.gain.setValueAtTime(Math.max(MUSIC.g.gain.value, 0.00001), t);
-  MUSIC.g.gain.exponentialRampToValueAtTime(0.175, t + 0.9);
+  MUSIC.g.gain.exponentialRampToValueAtTime(0.114, t + 0.9);
 }
 function musicStop(fade) {
   if (!MUSIC.on || !MUSIC.g) return;
