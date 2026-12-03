@@ -3772,6 +3772,31 @@ function home() {
     '<p><a href="#" id="bug" class="bugl">\ud83d\udc1b report a bug</a>' +
     ' \u00b7 <a href="#" id="priv" class="bugl">privacy</a></p>', true);
   $('go').onclick = () => startRun();
+  // Preview experiment 02: a quiet target-lock chirp, only on home Start hover.
+  // Browsers require a prior user gesture for audio; reuse the existing context.
+  let ctStartHoverSound = -Infinity;
+  $('go').addEventListener('pointerenter', e => {
+    if (e.pointerType !== 'mouse' && e.pointerType !== 'pen') return;
+    if (!SFXON || !AC || AC.state !== 'running' || performance.now() - ctStartHoverSound < 250) return;
+    ctStartHoverSound = performance.now();
+    try {
+      const t = AC.currentTime;
+      const o = AC.createOscillator(), v = AC.createGain(), f = AC.createBiquadFilter();
+      o.type = 'triangle';
+      o.frequency.setValueAtTime(440, t);
+      o.frequency.exponentialRampToValueAtTime(960, t + .055);
+      o.frequency.setValueAtTime(1240, t + .067);
+      o.frequency.exponentialRampToValueAtTime(790, t + .135);
+      f.type = 'lowpass'; f.frequency.value = 2500;
+      v.gain.setValueAtTime(.0001, t);
+      v.gain.exponentialRampToValueAtTime(.055, t + .008);
+      v.gain.exponentialRampToValueAtTime(.018, t + .06);
+      v.gain.exponentialRampToValueAtTime(.048, t + .074);
+      v.gain.exponentialRampToValueAtTime(.0001, t + .15);
+      o.connect(f); f.connect(v); v.connect(AC.destination);
+      o.start(t); o.stop(t + .16);
+    } catch (e) {}
+  });
   $('tut').onclick = () => TUT.start();
   const spb = $('spec');
   if (spb) spb.onclick = () => specDesktop() ? spectateScreen() : wantLaptop('Analyse');
