@@ -725,7 +725,7 @@ function finish() {
   beep(523, .15, 'triangle', .1); setTimeout(() => beep(659, .15, 'triangle', .1), 120); setTimeout(() => beep(784, .3, 'triangle', .1), 240);
   // practice, the tutorial and a trace are inert: no row written, and your best does
   // not move. a trace is a known seed, so it is a measurement, not a score
-  const inert = PRACTICE || TUTOR || TRACE.on;
+  const inert = PRACTICE || TUTOR || TRACE.on || MP.hasAI();
   const pb = !inert && score > best;
   if (pb) { best = score; ls.set('codeTilesSprint' + DURATION, best); $('best').textContent = best; }
   bump(inert ? 'done:practice' : 'done:' + DURATION);
@@ -2978,7 +2978,12 @@ let friends = [], online = new Set(), reqs = [];
 let onlineWho = new Map();
 // the preview exists so the duel screens can be driven by one person. these three
 // stand in for a friends list: they accept instantly and play as bots afterwards.
-const PREVIEW = /[?&]preview\b/.test(location.search);
+// the preview is a deploy, not a mode. anything that is not the live host is one, so
+// the preview branch and main hold identical code and merge without a conflict.
+// ?preview still opens it on the live host for a quick look.
+const LIVE_HOST = 'codetiles.vercel.app';
+const PREVIEW = location.hostname !== LIVE_HOST || /[?&]preview\b/.test(location.search);
+const AI_BADGE = [{ id: 'ai', rar: 'common', label: '\uD83E\uDD16 AI' }];
 // playing without an account. ?preview&guest forces it even when signed in,
 // so the guest's view can be looked at without signing out
 let guest = false;
@@ -3014,7 +3019,7 @@ async function loadFriends() {
     }
   } catch (e) { friends = []; }
   try { const q = await rpc('my_requests'); reqs = q.ok ? await q.json() : []; } catch (e) { reqs = []; }
-  seedDemoFriends();  // no-op off the preview; there it keeps the stand-ins through a refresh
+  // stand-ins are for the bot practice screen only: the preview's friends list is the real one
   return friends;
 }
 async function sendRequest(name) {
@@ -4194,7 +4199,7 @@ const MP = {
       (state === 'found'
         ? sides + '<div class="cols"><div class="colmain">' + head + tail + '</div><div class="colside">' + this.CHAT_HTML() + '</div></div>'
         : head + sides + tail), true);
-    $('bk').onclick = () => { this.qmStop(); this.clearParty(); this.leave(); PREVIEW ? practiceMenu() : home(); };
+    $('bk').onclick = () => { this.qmStop(); this.clearParty(); this.leave(); PRACTICE ? practiceMenu() : home(); };
     document.querySelectorAll('[data-dm]').forEach(b => b.onclick = () => { this.duelMode = +b.dataset.dm; this.renderDuel('idle'); });
     const f = $('dfind');
     if (f) { f.onclick = () => this.search();
@@ -4350,15 +4355,6 @@ const MP = {
     // "any" becomes a number here, before anyone is queued
     const mode = await this.resolveMode();
     if (this.qmOff) return;
-    if (PREVIEW) {
-      // no real queue here: a short search, then the same duel against bots, with
-      // whoever you invited sitting on your side of it
-      this._qmT = setTimeout(() => {
-        if (this.qmOff) return;
-        practiceStart(this.duelTeam || 2, mode, 'normal', this.mate, this.party);
-      }, 1500);
-      return;
-    }
     // whoever presses it takes both of you into the queue; the other half is told
     if (this.duoCh && this.mate) { try { this.duoCh.send({ type: 'broadcast', event: 'go', payload: { mode: mode } }); } catch (e) {} }
     try {
@@ -4499,7 +4495,17 @@ const MP = {
     const st = this.ch.presenceState(), list = [];
     Object.keys(st).forEach(k => { const m = st[k][0]; if (m && m.pid) list.push(m); });
     list.sort((a, b) => a.at - b.at || (a.pid < b.pid ? -1 : 1));
-    this.roster = list;
+    // a real player takes their seat back off the AI, oldest bot kept
+    if (this.host && (this.cfg.bots || []).length) {
+      const over = (list.length + this.cfg.bots.length) - this.need();
+      if (over > 0) {
+        this.cfg.bots.splice(this.cfg.bots.length - over, over);
+        try { this.ch.send({ type: 'broadcast', event: 'cfg', payload: this.cfg }); } catch (e) {}
+      }
+    }
+    // seats the AI holds live in the host's config, so every client builds the same
+    // roster and works out the same teams without another broadcast
+    this.roster = list.concat(this.cfg.bots || []);
     const i = list.findIndex(p => p.pid === me.id);
     this.myTeam = i < 0 ? 'A' : this.teamOf(i);
     this.repaint();
@@ -4547,6 +4553,25 @@ const MP = {
   },
   teamMembers(t) { return this.roster.filter((p, i) => this.teamOf(i) === t); },
   need() { return this.cfg.teamSize * 2; },
+  // filling seats with AI is the one thing the preview has that the live game does not.
+  // the bots are the practice bots: same rates, same scoring, seated in a real lobby
+  // on a real channel, so every screen after this is the live code path.
+  aiNames: ['NOVA', 'VOLT', 'ECHO', 'RIVAL', 'NEMESIS'],
+  hasAI() { return !!(this.ch && this.cfg && (this.cfg.bots || []).length); },
+  aiFill() {
+    if (!this.host) return;
+    const diff = this.aiDiff || 'normal';
+    const real = this.roster.filter(p => !p.ai).length;
+    const want = Math.max(0, this.need() - real);
+    const bots = (this.cfg.bots || []).slice(0, want);
+    for (let i = bots.length; i < want; i++) {
+      bots.push({ pid: 'ai-' + (i + 1), name: this.aiNames[i % this.aiNames.length],
+        at: 9e12 + i, host: false, ready: true, ai: true, diff: diff });
+    }
+    bots.forEach(b => b.diff = diff);
+    this.cfg.bots = bots; this.pushCfg();
+  },
+  aiClear() { if (!this.host) return; this.cfg.bots = []; this.pushCfg(); },
   // my own seat answers from the click that just happened, not from my presence write,
   // which is debounced: otherwise spamming ready could start a match I had just backed out of
   allReady() { return this.roster.length >= this.need() && this.roster.every(p => p.pid === me.id ? this.ready : p.ready); },
@@ -4639,7 +4664,7 @@ const MP = {
   banners: {},
   async loadRosterBanners() {
     if (PRACTICE) return;  // bot ids are not profiles; practice dresses its own roster
-    const ids = this.roster.map(p => p.pid);
+    const ids = this.roster.filter(p => !p.ai).map(p => p.pid);
     if (!ids.length) return;
     const key = ids.slice().sort().join(',');
     if (this.bannerKey === key) return;
@@ -4663,7 +4688,9 @@ const MP = {
     for (let i = 0; i < n; i++) {
       const p = mem[i];
       h += p
-        ? playerCardHTML(p.name, (this.skins || {})[p.pid], (this.banners || {})[p.pid], p.pid === me.id, p.pid === me.id ? this.ready : !!p.ready, p.pid)
+        ? (p.ai
+          ? playerCardHTML(p.name, null, AI_BADGE, false, true, p.pid)
+          : playerCardHTML(p.name, (this.skins || {})[p.pid], (this.banners || {})[p.pid], p.pid === me.id, p.pid === me.id ? this.ready : !!p.ready, p.pid))
         : '<div class="slot empty">waiting for a player\u2026</div>';
     }
     return h;
@@ -4685,6 +4712,12 @@ const MP = {
         '<div class="row">' + sz(1, '1v1') + sz(2, '2v2') + '</div>' +
         '<div class="row">' + fmt('shootout', 'Shootout \u00b7 best of 5') + fmt('triathlon', '10/20/30 \u00b7 best of 3') + '</div>' +
         (this.cfg.format === 'shootout' ? '<div class="row">' + [10, 20, 30].map(m => '<button class="ghost fmtbtn' + (this.cfg.mode === m ? ' on' : '') + '" data-mode="' + m + '"' + (this.host ? '' : ' disabled') + '>' + m + 's</button>').join('') + '</div>' : '<p class="tag">one round each at 10s, 20s and 30s</p>') +
+        (PREVIEW && this.host ? '<div class="row airow">' +
+          '<button class="ghost fmtbtn" id="aifill">\uD83E\uDD16 Fill seats with AI</button>' +
+          (this.hasAI() ? '<button class="ghost fmtbtn" id="aiclr">Clear AI</button>' : '') +
+          ['easy', 'normal', 'hard'].map(d => '<button class="ghost fmtbtn' +
+            ((this.aiDiff || 'normal') === d ? ' on' : '') + '" data-aid="' + d + '">' + d + '</button>').join('') +
+          '</div><div class="empty">preview only \u00b7 a match with an AI in it is never saved</div>' : '') +
         '<div class="row"><button class="ghost readybtn' + (this.ready ? ' on' : '') + '" id="rdy">' + (this.ready ? '\u2713 Ready' : 'Ready up') + '</button>' +
         (this.host ? '<button class="primary" id="startm"' + (this.allReady() ? '' : ' disabled') + '>' + (have < need ? 'Waiting (' + have + '/' + need + ')' : this.allReady() ? 'Start match' : 'Waiting for ready') + '</button>' : '') + '</div>' +
         (this.host ? '' : '<div class="waiting">' + have + '/' + need + ' in \u00b7 host starts when everyone is ready</div>') +
@@ -4696,7 +4729,16 @@ const MP = {
     $('rdy').onclick = () => this.setReady(!this.ready);
     if (this.host) {
       document.querySelectorAll('[data-fmt]').forEach(b => b.onclick = () => { this.cfg.format = b.dataset.fmt; this.pushCfg(); });
-      document.querySelectorAll('[data-sz]').forEach(b => b.onclick = () => { this.cfg.teamSize = +b.dataset.sz; this.pushCfg(); });
+      document.querySelectorAll('[data-sz]').forEach(b => b.onclick = () => {
+        this.cfg.teamSize = +b.dataset.sz;
+        if (this.hasAI()) this.aiFill(); else this.pushCfg();
+      });
+      const af = $('aifill'); if (af) af.onclick = () => this.aiFill();
+      const ac = $('aiclr'); if (ac) ac.onclick = () => this.aiClear();
+      document.querySelectorAll('[data-aid]').forEach(b => b.onclick = () => {
+        this.aiDiff = b.dataset.aid;
+        if (this.hasAI()) this.aiFill(); else this.lobby();
+      });
       document.querySelectorAll('[data-mode]').forEach(b => b.onclick = () => { this.cfg.mode = +b.dataset.mode; this.pushCfg(); });
       const s = $('startm'); if (s) s.onclick = () => this.startMatch();
     }
@@ -4717,6 +4759,15 @@ const MP = {
     this.clearAuto();
     this.phase = 'countdown'; this.round = p.round; this.wins = p.wins || { A: 0, B: 0 }; this.history = p.history || [];
     this.roundScores = {}; this.ready = false; this.track();
+    // the host plays the bots. they hand a score in around the time the round ends,
+    // spread a little so four of them do not land on the same millisecond
+    if (this.host && this.hasAI()) {
+      const rd = p.round;
+      this.cfg.bots.forEach((b, i) => setTimeout(() => {
+        if (this.round !== rd || this.phase === 'lobby' || this.phase === 'none') return;
+        this.onScore({ round: rd, pid: b.pid, score: botScore(p.mode, b.diff) });
+      }, 3200 + p.mode * 1000 + 260 * i + Math.random() * 600));
+    }
     setMode(p.mode); this.bar(); audioOn();
     let n = 3;
     const tick = () => {
@@ -5255,7 +5306,7 @@ show('<h1 class="hero">Code Tiles</h1><div class="waiting">loading\u2026</div>',
     return home();
   }
   startPresence(); gchatStart(); await loadFriends(); await loadMyProfile();
-  if (!GUESTDEMO && /[?&]preview\b/.test(location.search)) return practiceMenu();
+  if (!GUESTDEMO && /[?&]practice\b/.test(location.search)) return practiceMenu();
   home();
 })();
 })();
