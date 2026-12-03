@@ -1184,20 +1184,37 @@ const NEWS_HTML = () => '<div id="news"><h4>\ud83d\udce3 NEWS</h4><ul>' +
 // the news lays over the home screen rather than replacing it, so the page you were
 // looking at carries on moving behind the paper
 let newsAt = 0, newsDir = 1;
-// a sheet of paper being turned: a short burst of noise, shaped and gone
-function sfxPaper() {
+// Granular paper crinkles: irregular little folds, not a single noise whoosh.
+function sfxPaper(opening = false) {
+  if (!AC || !SFXON) return;
   try {
-    if (!AC || !SFXON) return;
-    const n = 0.17, buf = AC.createBuffer(1, (AC.sampleRate * n) | 0, AC.sampleRate), d = buf.getChannelData(0);
-    for (let i = 0; i < d.length; i++) {
-      const t = i / d.length;
-      d[i] = (Math.random() * 2 - 1) * Math.pow(1 - t, 2.4) * (0.35 + 0.65 * Math.sin(t * 7));
+    const duration = opening ? .52 : .25;
+    const folds = opening
+      ? [[.008,.035,.52],[.055,.061,.77],[.118,.042,.48],[.176,.085,.9],[.27,.048,.51],[.327,.076,.78],[.425,.064,.35]]
+      : [[.004,.04,.55],[.046,.062,.85],[.121,.047,.48],[.181,.054,.3]];
+    const buf = AC.createBuffer(1,Math.ceil(AC.sampleRate*duration),AC.sampleRate);
+    const data = buf.getChannelData(0);
+    let prev=0;
+    for(let i=0;i<data.length;i++){
+      const t=i/AC.sampleRate, white=Math.random()*2-1;
+      let env=0;
+      for(const [start,len,amp] of folds){
+        const p=(t-start)/len;
+        if(p>=0 && p<1) env+=amp*Math.min(1,p*15)*Math.pow(1-p,1.4);
+      }
+      // Small jagged fluctuations imitate overlapping dry paper fibres.
+      const crackle=Math.random()<.065?1.8: .72+Math.random()*.28;
+      data[i]=(.68*white+.32*(white-prev))*env*crackle;
+      prev=white;
     }
-    const src = AC.createBufferSource(); src.buffer = buf;
-    const bp = AC.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = 2600; bp.Q.value = 0.7;
-    const g = AC.createGain(); g.gain.value = 0.29;
-    src.connect(bp); bp.connect(g); g.connect(AC.destination); src.start();
-  } catch (e) {}
+    const src=AC.createBufferSource(), hp=AC.createBiquadFilter(), lp=AC.createBiquadFilter(), gain=AC.createGain();
+    src.buffer=buf;
+    hp.type='highpass'; hp.frequency.value=680;
+    lp.type='lowpass'; lp.frequency.value=5800;
+    gain.gain.value=opening?.37:.27;
+    src.connect(hp);hp.connect(lp);lp.connect(gain);gain.connect(AC.destination);
+    src.start();
+  } catch(e) {}
 }
 function newsPaper() {
   const n = NEWS[newsAt];
@@ -1216,16 +1233,32 @@ function newsScreen(i) {
   if (open && next === newsAt) return;   // already on that page: no turn, no sound
   newsDir = next < newsAt ? -1 : 1;
   newsAt = next;
+  const opening = !open;
+  const newsBox = opening ? $('news') : null;
+  const origin = newsBox ? newsBox.getBoundingClientRect() : null;
   let ov = open;
   if (!ov) {
     ov = document.createElement('div'); ov.id = 'newsov';
+    if (origin && origin.width && origin.height) ov.classList.add('news-opening');
     ov.addEventListener('click', uiClick);
     ov.onclick = e => { if (e.target === ov) newsClose(); };
     field.appendChild(ov);
+  } else {
+    ov.classList.remove('news-opening','news-flight');
   }
-  audioOn(); sfxPaper();   // opening it is a page turn too
+  audioOn(); sfxPaper(opening);
   ov.innerHTML = newsPaper() +
     '<div class="nhint"><kbd>\u2190</kbd> <kbd>\u2192</kbd> to turn the page \u00b7 <kbd>Esc</kbd> to close</div>';
+  if (opening && ov.classList.contains('news-opening')) {
+    const paper = $('npaper'), target = paper.getBoundingClientRect();
+    if (target.width && target.height) {
+      ov.style.setProperty('--paper-x', (origin.left + origin.width/2 - target.left - target.width/2) + 'px');
+      ov.style.setProperty('--paper-y', (origin.top + origin.height*.38 - target.top - target.height/2) + 'px');
+      ov.style.setProperty('--paper-sx', Math.min(.68, origin.width*.83/target.width));
+      ov.style.setProperty('--paper-sy', Math.min(.32, origin.height*.42/target.height));
+      ov.classList.add('news-flight');
+    } else ov.classList.remove('news-opening');
+  }
   $('nprev').onclick = () => newsScreen(newsAt - 1);
   $('nnext').onclick = () => newsScreen(newsAt + 1);
 }
