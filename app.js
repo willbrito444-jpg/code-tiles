@@ -3754,26 +3754,21 @@ function home() {
   const lapt = specDesktop() ? '' : ' title="Needs a laptop or a wider window"';
   show('<div id="topbar">' + topbarInner() + '</div>' +
     '<div id="mecard" title="' + (guest ? 'Create an account to get a card of your own' : 'customise your banner and badges') + '">' + meCardHTML() + '</div>' + NEWS_HTML() +
-    '<h1 class="hero">Code Tiles</h1><div id="mascot"></div>' + MODES_HTML +
-    '<p>Hit as many tiles as you can before the clock runs out. Press the key for the <b>lowest</b> tile\'s lane.</p>' +
-    // a guest still sees what an account is for: the buttons stay, and say so
-    // on hover as well as on click
-    '<div class="row"><button class="primary" id="go">Start</button><button class="ghost' + lk + '"' + lkt + ' id="mp">\ud83c\udfdf\uFE0F Join / create a lobby</button></div>' +
-    '<div class="row"><button class="ghost" id="tut">\u2753 How to play</button>' +
-      // hiding them on a phone means a phone player never learns these exist. they are
-      // shown, marked for laptop, and they say so when tapped
+    '<h1 class="hero ct-wordmark"><span class="ct-logo-mark" aria-hidden="true"><i></i><i></i><i></i></span><span class="ct-logo-text">CODE TILES</span></h1><div id="mascot"></div>' + MODES_HTML +
+    '<div class="row ct-play"><button class="primary" id="go">Start</button></div>' +
+    '<div class="row ct-multi"><button class="ghost' + lk + '"' + lkt + ' id="mp">\ud83c\udfdf\uFE0F Join / create lobby</button>' +
+      '<button class="ghost' + lk + '"' + lkt + ' id="duel">\ud83e\udd4a 1v1</button><button class="ghost' + lk + '"' + lkt + ' id="duel2">\u2694\uFE0F 2v2</button></div>' +
+    '<div class="row ct-tools"><button class="ghost" id="tut">\u2753 How to play</button>' +
       '<button class="ghost traceb' + lap + '"' + lapt + ' id="trace">\uD83D\uDC63 Trace a run</button>' +
       '<button class="ghost specb' + lap + '"' + lapt + ' id="spec">\uD83D\uDCCA Analyse a run</button></div>' +
-    '<div class="row"><button class="ghost' + lk + '"' + lkt + ' id="duel">\ud83e\udd4a 1v1</button><button class="ghost' + lk + '"' + lkt + ' id="duel2">\u2694\uFE0F 2v2</button></div>' +
-    '<div class="row"><button class="ghost" id="sett">\u2699\uFE0F Settings</button><button class="ghost' + lk + '"' + lkt + ' id="frs">\uD83D\uDC65 Friends' +
+    '<div class="row ct-utility"><button class="ghost" id="sett">\u2699\uFE0F Settings</button><button class="ghost' + lk + '"' + lkt + ' id="frs">\uD83D\uDC65 Friends' +
       (!guest && reqs.filter(r => r.direction === 'in').length ? '<span class="alert">!</span>' : '') + '</button></div>' +
     KEYS_HTML() +
     // board and chat are much the same size, so they pair up side by side
     '<div class="homerow">' + LB_HTML() + (guest ? GUEST_CHAT_HTML() : GCHAT_HTML()) + '</div>' +
     (guest
-      ? '<p>Playing as a guest \u00b7 <a href="#" id="gsign2" style="color:var(--acc)">create an account</a> to save runs, add friends and play 1v1<br>'
-      : '<p>Signed in as <b>' + esc(me ? me.username : '') + '</b> \u00b7 <a href="#" id="out" style="color:var(--dim)">sign out</a><br>') +
-    'A wrong key <b style="color:#bfe8ff">freezes you</b>: 0.5s / 1s / 1s \u00b7 <kbd>Space</kbd> start \u00b7 <kbd>R</kbd> restart \u00b7 <kbd>Esc</kbd> home</p>' +
+      ? '<p>Playing as a guest \u00b7 <a href="#" id="gsign2" style="color:var(--acc)">create an account</a> to save runs, add friends and play 1v1</p>'
+      : '<p>Signed in as <b>' + esc(me ? me.username : '') + '</b> \u00b7 <a href="#" id="out" style="color:var(--dim)">sign out</a></p>') +
     '<p><a href="#" id="bug" class="bugl">\ud83d\udc1b report a bug</a>' +
     ' \u00b7 <a href="#" id="priv" class="bugl">privacy</a></p>', true);
   $('go').onclick = () => startRun();
@@ -4870,9 +4865,9 @@ const MP = {
       const members = t => names.filter(n => n.team === t);
       const head = t => team ? 'TEAM ' + t : ((members(t)[0] || {}).name || ('TEAM ' + t));
       // one line per player, then the pause while they fold into the average
-      const STEP = team ? .40 : 0, AFTER = (team ? .85 : .70) + .8;
+      const STEP = team ? .22 : 0, AFTER = team ? .82 : .90;
       const at = {};
-      let t = .15;
+      let t = .20;
       [mine, mine === 'A' ? 'B' : 'A'].forEach(side => {
         const m = { rows: [] };
         if (team) { members(side).forEach(() => { m.rows.push(t); t += STEP; }); }
@@ -4884,9 +4879,9 @@ const MP = {
         const m = at[side];
         const rows = team ? members(side).map((n, i) => '<div class="rrow" style="--d:' + m.rows[i].toFixed(2) + 's">' +
           '<span>' + esc(n.name) + '</span><b>' + (p.scores[n.pid] | 0) + '</b></div>').join('') : '';
-        return '<div class="rteam r' + side.toLowerCase() + (p.winner === 'tie' ? '' : side === p.winner ? ' wins' : ' lose') +
+        return '<div class="rteam r' + side.toLowerCase() + (side === mine ? ' ct-own' : ' ct-rival') + (p.winner === 'tie' ? '' : side === p.winner ? ' wins' : ' lose') +
           '" style="--vd:' + vd + 's;--md:' + m.sum.toFixed(2) + 's">' +
-          '<h3 style="--d:.05s">' + esc(head(side)) + '</h3>' + rows +
+          '<h3 style="--d:.05s">' + esc(head(side)) + '</h3><div class="ct-side-label">' + (side === mine ? (team ? 'YOUR TEAM' : 'YOUR SCORE') : (team ? 'OPPOSING TEAM' : 'OPPONENT SCORE')) + '</div>' + rows +
           '<div class="rmerge' + (team ? ' sum' : '') + '" style="--d:' + m.sum.toFixed(2) + 's">' +
           '<div class="ravg">' + p[side].toFixed(dec) + '</div>' +
           '<div class="rlab">' + (team ? 'average' : 'tiles') + '</div></div></div>';
@@ -4916,9 +4911,9 @@ const MP = {
       // your team on the left, so the reveal reads left to right in the order it plays
       show('<h2 class="rhead">Round ' + (this.round + 1) + (p.done ? ' \u00b7 final' : '') + '</h2>' +
         '<div class="cols"><div class="colmain">' +
-        '<div class="reveal pvw">' + panel(mine) + '<div class="rvs">VS</div>' + panel(mine === 'A' ? 'B' : 'A') + '</div>' +
+        '<div class="reveal pvw ct-reveal">' + panel(mine) + '<div class="rvs">VS</div>' + panel(mine === 'A' ? 'B' : 'A') + '</div>' +
         '<div class="verdict' + (tie ? ' tie' : won ? ' good' : ' bad') + '" style="--vd:' + vd + 's">' +
-          (tie ? 'Round tied' : esc(head(p.winner)) + ' takes it') + '</div>' +
+          (tie ? 'Round tied' : won ? 'ROUND WON' : 'ROUND LOST') + '</div>' +
         (p.done ? '<div class="matchend ' + (champ === 'tie' ? 'tie' : champ === mine ? 'good' : 'bad') + '" style="--vd:' + vd + 's">' +
           (champ === 'tie' ? 'Match drawn' : champ === mine ? 'You win!' : 'You lose') + '</div>' : '') +
         '<div class="revealctl' + (p.done ? ' late' : '') + '" style="--vd:' + vd + 's">' + ctl +
@@ -4926,10 +4921,13 @@ const MP = {
       $('rdy').onclick = () => this.setReady(!this.ready);
       // each score lands with a thump, timed to the frame the number stops moving
       audioOn();
-      [at[mine].sum, at[mine === 'A' ? 'B' : 'A'].sum].forEach(d => setTimeout(sfxCrash, d * 1000 + 330));
+      const revealEl = msg.querySelector('.ct-reveal');
+      const stillRevealing = () => revealEl && revealEl.isConnected && this.lastResult === p;
+      const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      if (!reducedMotion) [at[mine].sum, at[mine === 'A' ? 'B' : 'A'].sum].forEach(d => setTimeout(() => { if (stillRevealing()) sfxCrash(); }, d * 1000 + 260));
       // the result lands on a delay, so the reward lands with it rather than before it
       if (p.done && champ === mine) {
-        setTimeout(() => { audioOn(); sfxWin(); celebrate(); }, (+vd + 0.5) * 1000);
+        setTimeout(() => { if (!stillRevealing()) return; audioOn(); sfxWin(); if (!reducedMotion) celebrate(); }, reducedMotion ? 0 : (+vd + .35) * 1000);
       }
       if (!p.done) this.startAutoReady();
       if (p.done) {
