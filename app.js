@@ -550,13 +550,61 @@ function sfxPress() {
 // one listener per container beats a line in every handler: anything you press off the
 // board answers back, and the button that starts a run answers differently
 const BACKBTN = new Set(['bk', 'dcan', 'ivx', 'mateoff']);
+// Same acquisition chirp on Start and Find opponent(s)/players.
+function bindTargetHover(button) {
+  if (!button) return;
+  let lastHover = -Infinity;
+  button.addEventListener('pointerenter', e => {
+    if (e.pointerType !== 'mouse' && e.pointerType !== 'pen') return;
+    if (!SFXON || !AC || AC.state !== 'running' || performance.now() - lastHover < 250) return;
+    lastHover = performance.now();
+    try {
+      const t = AC.currentTime;
+      const o = AC.createOscillator(), v = AC.createGain(), f = AC.createBiquadFilter();
+      o.type = 'triangle';
+      o.frequency.setValueAtTime(440, t);
+      o.frequency.exponentialRampToValueAtTime(960, t + .055);
+      o.frequency.setValueAtTime(1240, t + .067);
+      o.frequency.exponentialRampToValueAtTime(790, t + .135);
+      f.type = 'lowpass'; f.frequency.value = 2500;
+      v.gain.setValueAtTime(.0001, t);
+      v.gain.exponentialRampToValueAtTime(.055, t + .008);
+      v.gain.exponentialRampToValueAtTime(.018, t + .06);
+      v.gain.exponentialRampToValueAtTime(.048, t + .074);
+      v.gain.exponentialRampToValueAtTime(.0001, t + .15);
+      o.connect(f); f.connect(v); v.connect(AC.destination);
+      o.start(t); o.stop(t + .16);
+    } catch (e) {}
+  });
+}
+// Short electronic selection confirmation, distinct from the Start pulse.
+function sfxModeLock() {
+  if (!AC || !SFXON) return;
+  try {
+    const t = AC.currentTime, o = AC.createOscillator(), v = AC.createGain(), f = AC.createBiquadFilter();
+    o.type = 'triangle';
+    o.frequency.setValueAtTime(460,t);
+    o.frequency.exponentialRampToValueAtTime(1080,t+.038);
+    o.frequency.setValueAtTime(820,t+.045);
+    o.frequency.exponentialRampToValueAtTime(520,t+.13);
+    f.type='lowpass'; f.frequency.value=1900;
+    v.gain.setValueAtTime(.0001,t);
+    v.gain.exponentialRampToValueAtTime(.067,t+.006);
+    v.gain.exponentialRampToValueAtTime(.018,t+.038);
+    v.gain.exponentialRampToValueAtTime(.075,t+.05);
+    v.gain.exponentialRampToValueAtTime(.0001,t+.145);
+    o.connect(f); f.connect(v); v.connect(AC.destination);
+    o.start(t); o.stop(t+.15);
+  } catch(e) {}
+}
 function uiClick(e) {
   const b = e.target && e.target.closest ? e.target.closest('button') : null;
   if (!b || b.disabled || REPLAY) return;
   audioOn();
   if (b.id === 'newsview' || b.classList.contains('npg')) return;   // the paper makes its own sound
   if (BACKBTN.has(b.id)) sfxBack();
-  else if (b.id === 'go' || b.id === 'startm') sfxStart();
+  else if (b.matches('#modes button[data-d], .dmbtn[data-dm]')) sfxModeLock();
+  else if (b.id === 'go' || b.id === 'startm' || b.id === 'dfind') sfxStart();
   else sfxPress();
 }
 // one reusable slice of white noise: the grit behind drums, punches and clicks
@@ -742,7 +790,6 @@ function draw() {
   }
   ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
   const baseY = H * .65 - TILE_H / 2;
-  ctx.fillStyle = 'rgba(255,255,255,.05)'; ctx.fillRect(0, baseY - 4, W, TILE_H + 2);
   for (let i = 0; i < tiles.length; i++) {
     const y = baseY - i * TILE_H - offset; if (y + TILE_H < 0) break;
     const lane = tiles[i], x = laneX(lane) + 4, w = lw - 8, c = COL[lane];
@@ -758,7 +805,7 @@ function draw() {
   }
   ctx.font = "500 12px 'JetBrains Mono',ui-monospace,monospace"; ctx.fillStyle = 'rgba(255,255,255,.3)';
   BINDS.forEach((k, i) => ctx.fillText(keyLabel(k).toUpperCase(), laneX(i) + lw / 2, H - 14));
-  if (!started && waitForFirstKey) { ctx.fillStyle = 'rgba(255,255,255,.5)'; ctx.font = "800 16px 'JetBrains Mono',ui-monospace,monospace"; ctx.fillText('press the first key to start the clock', W / 2, H * .9); }
+  if (running && msg.style.display === 'none' && !started && waitForFirstKey) { ctx.fillStyle = 'rgba(255,255,255,.5)'; ctx.font = "800 16px 'JetBrains Mono',ui-monospace,monospace"; ctx.fillText('press the first key to start the clock', W / 2, H * .9); }
   if (freeze > 0) {
     ctx.fillStyle = 'rgba(170,220,255,.22)'; ctx.fillRect(0, 0, W, H);
     const fr = ctx.createRadialGradient(W / 2, H / 2, Math.min(W, H) * .25, W / 2, H / 2, Math.max(W, H) * .7);
@@ -1099,16 +1146,32 @@ function newsScreen(i) {
   if (open && next === newsAt) return;   // already on that page: no turn, no sound
   newsDir = next < newsAt ? -1 : 1;
   newsAt = next;
+  const opening = !open;
+  const newsBox = opening ? $('news') : null;
+  const origin = newsBox ? newsBox.getBoundingClientRect() : null;
   let ov = open;
   if (!ov) {
     ov = document.createElement('div'); ov.id = 'newsov';
+    if (origin && origin.width && origin.height) ov.classList.add('news-opening');
     ov.addEventListener('click', uiClick);
     ov.onclick = e => { if (e.target === ov) newsClose(); };
     field.appendChild(ov);
+  } else {
+    ov.classList.remove('news-opening','news-flight');
   }
-  audioOn(); sfxPaper();   // opening it is a page turn too
+  audioOn(); sfxPaper();
   ov.innerHTML = newsPaper() +
     '<div class="nhint"><kbd>\u2190</kbd> <kbd>\u2192</kbd> to turn the page \u00b7 <kbd>Esc</kbd> to close</div>';
+  if (opening && ov.classList.contains('news-opening')) {
+    const paper = $('npaper'), target = paper.getBoundingClientRect();
+    if (target.width && target.height) {
+      ov.style.setProperty('--paper-x', (origin.left + origin.width/2 - target.left - target.width/2) + 'px');
+      ov.style.setProperty('--paper-y', (origin.top + origin.height*.38 - target.top - target.height/2) + 'px');
+      ov.style.setProperty('--paper-sx', Math.min(.68, origin.width*.83/target.width));
+      ov.style.setProperty('--paper-sy', Math.min(.32, origin.height*.42/target.height));
+      ov.classList.add('news-flight');
+    } else ov.classList.remove('news-opening');
+  }
   $('nprev').onclick = () => newsScreen(newsAt - 1);
   $('nnext').onclick = () => newsScreen(newsAt + 1);
 }
@@ -1467,7 +1530,6 @@ function specBoard(sl, t) {
   }
   c.textAlign = 'center'; c.textBaseline = 'middle';
   const baseY = h * .66 - th / 2;
-  c.fillStyle = 'rgba(255,255,255,.05)'; c.fillRect(0, baseY - 3, w, th + 2);
   const scale = th / TILE_H;
   for (let i = 0; i < 14; i++) {
     const lane = sl.sim.lanes[st.s + i];
@@ -3727,29 +3789,25 @@ function home() {
   const lapt = specDesktop() ? '' : ' title="Needs a laptop or a wider window"';
   show('<div id="topbar">' + topbarInner() + '</div>' +
     '<div id="mecard" title="' + (guest ? 'Create an account to get a card of your own' : 'customise your banner and badges') + '">' + meCardHTML() + '</div>' + NEWS_HTML() +
-    '<h1 class="hero">Code Tiles</h1><div id="mascot"></div>' + MODES_HTML +
-    '<p>Hit as many tiles as you can before the clock runs out. Press the key for the <b>lowest</b> tile\'s lane.</p>' +
-    // a guest still sees what an account is for: the buttons stay, and say so
-    // on hover as well as on click
-    '<div class="row"><button class="primary" id="go">Start</button><button class="ghost' + lk + '"' + lkt + ' id="mp">\ud83c\udfdf\uFE0F Join / create a lobby</button></div>' +
-    '<div class="row"><button class="ghost" id="tut">\u2753 How to play</button>' +
-      // hiding them on a phone means a phone player never learns these exist. they are
-      // shown, marked for laptop, and they say so when tapped
+    '<h1 class="hero ct-wordmark"><span class="ct-logo-mark" aria-hidden="true"><i></i><i></i><i></i></span><span class="ct-logo-text">CODE TILES</span></h1><div id="mascot"></div>' + MODES_HTML +
+    '<div class="row ct-play"><button class="primary" id="go">Start</button></div>' +
+    '<div class="row ct-multi"><button class="ghost' + lk + '"' + lkt + ' id="mp">\ud83c\udfdf\uFE0F Join / create lobby</button>' +
+      '<button class="ghost' + lk + '"' + lkt + ' id="duel">\ud83e\udd4a 1v1</button><button class="ghost' + lk + '"' + lkt + ' id="duel2">\u2694\uFE0F 2v2</button></div>' +
+    '<div class="row ct-tools"><button class="ghost" id="tut">\u2753 How to play</button>' +
       '<button class="ghost traceb' + lap + '"' + lapt + ' id="trace">\uD83D\uDC63 Trace a run</button>' +
       '<button class="ghost specb' + lap + '"' + lapt + ' id="spec">\uD83D\uDCCA Analyse a run</button></div>' +
-    '<div class="row"><button class="ghost' + lk + '"' + lkt + ' id="duel">\ud83e\udd4a 1v1</button><button class="ghost' + lk + '"' + lkt + ' id="duel2">\u2694\uFE0F 2v2</button></div>' +
-    '<div class="row"><button class="ghost" id="sett">\u2699\uFE0F Settings</button><button class="ghost' + lk + '"' + lkt + ' id="frs">\uD83D\uDC65 Friends' +
+    '<div class="row ct-utility"><button class="ghost" id="sett">\u2699\uFE0F Settings</button><button class="ghost' + lk + '"' + lkt + ' id="frs">\uD83D\uDC65 Friends' +
       (!guest && reqs.filter(r => r.direction === 'in').length ? '<span class="alert">!</span>' : '') + '</button></div>' +
     KEYS_HTML() +
     // board and chat are much the same size, so they pair up side by side
     '<div class="homerow">' + LB_HTML() + (guest ? GUEST_CHAT_HTML() : GCHAT_HTML()) + '</div>' +
     (guest
-      ? '<p>Playing as a guest \u00b7 <a href="#" id="gsign2" style="color:var(--acc)">create an account</a> to save runs, add friends and play 1v1<br>'
-      : '<p>Signed in as <b>' + esc(me ? me.username : '') + '</b> \u00b7 <a href="#" id="out" style="color:var(--dim)">sign out</a><br>') +
-    'A wrong key <b style="color:#bfe8ff">freezes you</b>: 0.5s / 1s / 1s \u00b7 <kbd>Space</kbd> start \u00b7 <kbd>R</kbd> restart \u00b7 <kbd>Esc</kbd> home</p>' +
+      ? '<p>Playing as a guest \u00b7 <a href="#" id="gsign2" style="color:var(--acc)">create an account</a> to save runs, add friends and play 1v1</p>'
+      : '<p>Signed in as <b>' + esc(me ? me.username : '') + '</b> \u00b7 <a href="#" id="out" style="color:var(--dim)">sign out</a></p>') +
     '<p><a href="#" id="bug" class="bugl">\ud83d\udc1b report a bug</a>' +
     ' \u00b7 <a href="#" id="priv" class="bugl">privacy</a></p>', true);
   $('go').onclick = () => startRun();
+  bindTargetHover($('go'));
   $('tut').onclick = () => TUT.start();
   const spb = $('spec');
   if (spb) spb.onclick = () => specDesktop() ? spectateScreen() : wantLaptop('Analyse');
@@ -4197,7 +4255,7 @@ const MP = {
     $('bk').onclick = () => { this.qmStop(); this.clearParty(); this.leave(); PREVIEW ? practiceMenu() : home(); };
     document.querySelectorAll('[data-dm]').forEach(b => b.onclick = () => { this.duelMode = +b.dataset.dm; this.renderDuel('idle'); });
     const f = $('dfind');
-    if (f) { f.onclick = () => this.search();
+    if (f) { bindTargetHover(f); f.onclick = () => this.search();
       if (state === 'idle' && !this.duelMode) f.insertAdjacentHTML('afterend',
         '<p class="anynote">any \u00b7 takes whichever time gets you a game soonest</p>'); }
     const mi = $('mateinv'); if (mi) mi.onclick = () => this.matePicker();
@@ -4772,9 +4830,9 @@ const MP = {
       const members = t => names.filter(n => n.team === t);
       const head = t => team ? 'TEAM ' + t : ((members(t)[0] || {}).name || ('TEAM ' + t));
       // one line per player, then the pause while they fold into the average
-      const STEP = team ? .40 : 0, AFTER = (team ? .85 : .70) + .8;
+      const STEP = team ? .22 : 0, AFTER = team ? .82 : .90;
       const at = {};
-      let t = .15;
+      let t = .20;
       [mine, mine === 'A' ? 'B' : 'A'].forEach(side => {
         const m = { rows: [] };
         if (team) { members(side).forEach(() => { m.rows.push(t); t += STEP; }); }
@@ -4786,9 +4844,9 @@ const MP = {
         const m = at[side];
         const rows = team ? members(side).map((n, i) => '<div class="rrow" style="--d:' + m.rows[i].toFixed(2) + 's">' +
           '<span>' + esc(n.name) + '</span><b>' + (p.scores[n.pid] | 0) + '</b></div>').join('') : '';
-        return '<div class="rteam r' + side.toLowerCase() + (p.winner === 'tie' ? '' : side === p.winner ? ' wins' : ' lose') +
+        return '<div class="rteam r' + side.toLowerCase() + (side === mine ? ' ct-own' : ' ct-rival') + (p.winner === 'tie' ? '' : side === p.winner ? ' wins' : ' lose') +
           '" style="--vd:' + vd + 's;--md:' + m.sum.toFixed(2) + 's">' +
-          '<h3 style="--d:.05s">' + esc(head(side)) + '</h3>' + rows +
+          '<h3 style="--d:.05s">' + esc(head(side)) + '</h3><div class="ct-side-label">' + (side === mine ? (team ? 'YOUR TEAM' : 'YOUR SCORE') : (team ? 'OPPOSING TEAM' : 'OPPONENT SCORE')) + '</div>' + rows +
           '<div class="rmerge' + (team ? ' sum' : '') + '" style="--d:' + m.sum.toFixed(2) + 's">' +
           '<div class="ravg">' + p[side].toFixed(dec) + '</div>' +
           '<div class="rlab">' + (team ? 'average' : 'tiles') + '</div></div></div>';
@@ -4818,9 +4876,9 @@ const MP = {
       // your team on the left, so the reveal reads left to right in the order it plays
       show('<h2 class="rhead">Round ' + (this.round + 1) + (p.done ? ' \u00b7 final' : '') + '</h2>' +
         '<div class="cols"><div class="colmain">' +
-        '<div class="reveal pvw">' + panel(mine) + '<div class="rvs">VS</div>' + panel(mine === 'A' ? 'B' : 'A') + '</div>' +
+        '<div class="reveal pvw ct-reveal">' + panel(mine) + '<div class="rvs">VS</div>' + panel(mine === 'A' ? 'B' : 'A') + '</div>' +
         '<div class="verdict' + (tie ? ' tie' : won ? ' good' : ' bad') + '" style="--vd:' + vd + 's">' +
-          (tie ? 'Round tied' : esc(head(p.winner)) + ' takes it') + '</div>' +
+          (tie ? 'Round tied' : won ? 'ROUND WON' : 'ROUND LOST') + '</div>' +
         (p.done ? '<div class="matchend ' + (champ === 'tie' ? 'tie' : champ === mine ? 'good' : 'bad') + '" style="--vd:' + vd + 's">' +
           (champ === 'tie' ? 'Match drawn' : champ === mine ? 'You win!' : 'You lose') + '</div>' : '') +
         '<div class="revealctl' + (p.done ? ' late' : '') + '" style="--vd:' + vd + 's">' + ctl +
@@ -4828,10 +4886,13 @@ const MP = {
       $('rdy').onclick = () => this.setReady(!this.ready);
       // each score lands with a thump, timed to the frame the number stops moving
       audioOn();
-      [at[mine].sum, at[mine === 'A' ? 'B' : 'A'].sum].forEach(d => setTimeout(sfxCrash, d * 1000 + 330));
+      const revealEl = msg.querySelector('.ct-reveal');
+      const stillRevealing = () => revealEl && revealEl.isConnected && this.lastResult === p;
+      const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      if (!reducedMotion) [at[mine].sum, at[mine === 'A' ? 'B' : 'A'].sum].forEach(d => setTimeout(() => { if (stillRevealing()) sfxCrash(); }, d * 1000 + 260));
       // the result lands on a delay, so the reward lands with it rather than before it
       if (p.done && champ === mine) {
-        setTimeout(() => { audioOn(); sfxWin(); celebrate(); }, (+vd + 0.5) * 1000);
+        setTimeout(() => { if (!stillRevealing()) return; audioOn(); sfxWin(); if (!reducedMotion) celebrate(); }, reducedMotion ? 0 : (+vd + .35) * 1000);
       }
       if (!p.done) this.startAutoReady();
       if (p.done) {
