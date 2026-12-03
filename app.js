@@ -4461,7 +4461,7 @@ const MP = {
     this.ch = c.channel(chan('lobby-' + code), { config: { presence: { key: me.id }, broadcast: { self: true } } });
     this.ch
       .on('presence', { event: 'sync' }, () => this.syncRoster())
-      .on('broadcast', { event: 'cfg' }, ({ payload }) => { if (!this.host) { this.cfg = payload; this.lobby(); } })
+      .on('broadcast', { event: 'cfg' }, ({ payload }) => { if (!this.host) { this.cfg = payload; this.syncRoster(); } })
       .on('broadcast', { event: 'chat' }, ({ payload }) => this.onChat(payload))
       .on('broadcast', { event: 'start' }, ({ payload }) => this.onStart(payload))
       .on('broadcast', { event: 'score' }, ({ payload }) => this.onScore(payload))
@@ -4761,7 +4761,7 @@ const MP = {
     }
     this.bindChat(); bindFriends(true);
   },
-  pushCfg() { this.ch.send({ type: 'broadcast', event: 'cfg', payload: this.cfg }); this.lobby(); },
+  pushCfg() { this.ch.send({ type: 'broadcast', event: 'cfg', payload: this.cfg }); this.syncRoster(); },
 
   roundMode(r) { return this.cfg.format === 'triathlon' ? [10, 20, 30][r] : this.cfg.mode; },
   totalRounds() { return this.cfg.format === 'triathlon' ? 3 : (this.cfg.rounds || 5); },
