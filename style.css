@@ -1401,3 +1401,52 @@ button.onl:hover i { box-shadow:0 0 10px #4ade80; }
 @media (prefers-reduced-motion:reduce) {
   #msg:has(> #topbar) #go.primary::after { transition:none; animation:none!important; }
 }
+
+
+/* Preview experiment 03: home wordmark and duration selectors only.
+   Retain the original palette, mascot, and layout. */
+#msg:has(> #topbar) > h1.hero {
+  text-transform:uppercase;
+  font-style:italic;
+  font-size:clamp(30px,5.7vw,52px);
+  letter-spacing:-.045em;
+  /* Keep the existing moving blue-purple-gold gradient. No external rules. */
+}
+#msg:has(> #topbar) #modes button {
+  position:relative;
+  border-radius:5px;
+  overflow:hidden;
+  font-variant-numeric:tabular-nums;
+  transition:transform .16s ease,box-shadow .16s ease,border-color .16s ease;
+}
+#msg:has(> #topbar) #modes button::before {
+  content:"";
+  position:absolute; inset:4px;
+  pointer-events:none;
+  color:#ffcc4d;
+  opacity:.48;
+  background:
+    linear-gradient(currentColor,currentColor) top left/9px 1px,
+    linear-gradient(currentColor,currentColor) top left/1px 7px,
+    linear-gradient(currentColor,currentColor) bottom right/9px 1px,
+    linear-gradient(currentColor,currentColor) bottom right/1px 7px;
+  background-repeat:no-repeat;
+}
+#msg:has(> #topbar) #modes button.on::before { color:#483710; opacity:.85; }
+#msg:has(> #topbar) #modes button::after {
+  content:""; position:absolute; left:9px; bottom:5px;
+  width:3px; height:7px; background:currentColor; opacity:.55;
+  pointer-events:none;
+}
+#msg:has(> #topbar) #modes button[data-d="20"]::after { box-shadow:5px 0 0 currentColor; }
+#msg:has(> #topbar) #modes button[data-d="30"]::after { box-shadow:5px 0 0 currentColor,10px 0 0 currentColor; }
+@media (hover:hover) and (pointer:fine) {
+  #msg:has(> #topbar) #modes button:hover span { transform:scale(1.14); filter:none; }
+  #msg:has(> #topbar) #modes button.on:hover span { transform:scale(1.25); }
+  #msg:has(> #topbar) #modes button:hover::before { opacity:1; }
+}
+#msg:has(> #topbar) #modes button:active { transform:scale(.96); }
+@media (prefers-reduced-motion:reduce) {
+  #msg:has(> #topbar) #modes button,
+  #msg:has(> #topbar) #modes button span { transition:none; transform:none!important; }
+}
