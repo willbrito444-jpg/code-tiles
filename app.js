@@ -151,9 +151,24 @@ function audioOn() { try { if (!AC) AC = new (window.AudioContext || window.webk
 function sfxFound() { beep(660, .1, 'triangle', .12); setTimeout(() => beep(990, .14, 'triangle', .12), 120); }
 // someone dropped into your lobby: quieter than 'found', it is not your cue to do anything
 function sfxJoin() { beep(520, .07, 'triangle', .09); setTimeout(() => beep(700, .1, 'triangle', .09), 90); }
-// Start confirmation: one rounded, submerged electronic pulse.
-// No noise, snare, separate chirps or second attack.
+// Original live-game Start sound.
 function sfxStart() {
+  if (!AC || !SFXON) return;
+  try {
+    const t = AC.currentTime, o = AC.createOscillator(), f = AC.createBiquadFilter(), v = AC.createGain();
+    o.type = 'sawtooth';
+    o.frequency.setValueAtTime(85, t); o.frequency.exponentialRampToValueAtTime(470, t + 0.26);
+    f.type = 'lowpass'; f.Q.value = 1.2;
+    f.frequency.setValueAtTime(380, t); f.frequency.exponentialRampToValueAtTime(2800, t + 0.26);
+    v.gain.setValueAtTime(0.0001, t);
+    v.gain.exponentialRampToValueAtTime(0.21, t + 0.2);
+    v.gain.exponentialRampToValueAtTime(0.0001, t + 0.42);
+    o.connect(f); f.connect(v); v.connect(AC.destination);
+    o.start(t); o.stop(t + 0.44);
+  } catch (e) {}
+}
+// Preserve the current matchmaking click pulse.
+function sfxFindPulse() {
   if (!AC || !SFXON) return;
   try {
     const t = AC.currentTime;
@@ -609,7 +624,8 @@ function uiClick(e) {
   if (b.id === 'newsview' || b.classList.contains('npg')) return;   // the paper makes its own sound
   if (BACKBTN.has(b.id)) sfxBack();
   else if (b.matches('#modes button[data-d], .dmbtn[data-dm]')) sfxModeLock();
-  else if (b.id === 'go' || b.id === 'startm' || b.id === 'dfind') sfxStart();
+  else if (b.id === 'dfind') sfxFindPulse();
+  else if (b.id === 'go' || b.id === 'startm') sfxStart();
   else sfxPress();
 }
 // one reusable slice of white noise: the grit behind drums, punches and clicks
