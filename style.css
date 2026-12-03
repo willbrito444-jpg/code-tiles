@@ -1357,3 +1357,8 @@ button.onl:hover i { box-shadow:0 0 10px #4ade80; }
   color:#ffd666;background:rgba(255,214,102,.12);border:1px solid rgba(255,214,102,.35)}
 .predb.on{display:inline-block;animation:predpulse 1.4s ease-in-out infinite}
 @keyframes predpulse{0%,100%{opacity:.55}50%{opacity:1}}
+
+/* says which site you are on. a test build looks exactly like the real one */
+.pvtag{display:inline-block;font-size:9px;font-weight:700;letter-spacing:.12em;
+  padding:2px 7px;border-radius:999px;margin-right:8px;vertical-align:middle;
+  color:#ffd666;background:rgba(255,214,102,.12);border:1px solid rgba(255,214,102,.4)}
