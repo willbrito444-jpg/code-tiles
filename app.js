@@ -725,7 +725,7 @@ function finish() {
   beep(523, .15, 'triangle', .1); setTimeout(() => beep(659, .15, 'triangle', .1), 120); setTimeout(() => beep(784, .3, 'triangle', .1), 240);
   // practice, the tutorial and a trace are inert: no row written, and your best does
   // not move. a trace is a known seed, so it is a measurement, not a score
-  const inert = PRACTICE || TUTOR || TRACE.on || MP.hasAI();
+  const inert = PRACTICE || TUTOR || TRACE.on || PREVIEW || MP.hasAI();
   const pb = !inert && score > best;
   if (pb) { best = score; ls.set('codeTilesSprint' + DURATION, best); $('best').textContent = best; }
   bump(inert ? 'done:practice' : 'done:' + DURATION);
@@ -933,7 +933,7 @@ async function loadGchat() {
 // there when you come back to the home screen
 function gchatStart() {
   const c = client(); if (!c || gch) return;
-  gch = c.channel('global-chat', { config: { broadcast: { self: false } } });
+  gch = c.channel(chan('global-chat'), { config: { broadcast: { self: false } } });
   gch.on('broadcast', { event: 'say' }, ({ payload }) => {
     if (payload && payload.text) {
       gchatPush({ uid: payload.uid, name: payload.name, text: String(payload.text).slice(0, 160) });
@@ -2984,6 +2984,21 @@ let onlineWho = new Map();
 const LIVE_HOST = 'codetiles.vercel.app';
 const PREVIEW = location.hostname !== LIVE_HOST || /[?&]preview\b/.test(location.search);
 const AI_BADGE = [{ id: 'ai', rar: 'common', label: '\uD83E\uDD16 AI' }];
+// every realtime channel is renamed on the preview, so a stand-in player is never
+// seen by the live game: not in its online count, not in its lobbies, not in chat
+const chan = n => (PREVIEW ? 'pv-' : '') + n;
+// a seat at the table without an account. kept in this browser so the same tester
+// comes back after a refresh, and never written to the database
+function previewMe() {
+  let id = ls.get('ctPvId', ''), nm = ls.get('ctPvName', '');
+  if (!id) {
+    id = (window.crypto && crypto.randomUUID) ? crypto.randomUUID()
+      : 'pv-' + Math.random().toString(16).slice(2) + Date.now().toString(16);
+    nm = 'TESTER' + (100 + Math.floor(Math.random() * 900));
+    ls.set('ctPvId', id); ls.set('ctPvName', nm);
+  }
+  return { id: id, username: nm };
+}
 // playing without an account. ?preview&guest forces it even when signed in,
 // so the guest's view can be looked at without signing out
 let guest = false;
@@ -3507,7 +3522,7 @@ async function findId(name) {
 }
 function pingUser(uid, event, extra) {
   const c = client(); if (!c) return;
-  const ch = c.channel('inv-' + uid);
+  const ch = c.channel(chan('inv-' + uid));
   ch.subscribe(st => {
     if (st === 'SUBSCRIBED') {
       ch.send({ type: 'broadcast', event, payload: { from: me.username, ...(extra || {}) } });
@@ -3529,7 +3544,9 @@ async function loadOgLeft() {
 }
 function topbarInner() {
   const n = online.size || 1;
-  return '<button class="onl" id="onlbtn" title="see who is on"><i></i>' + n +
+  return (PREVIEW ? '<span class="pvtag" title="a test build: nothing here is saved' +
+    ' and the live game cannot see it">PREVIEW</span>' : '') +
+    '<button class="onl" id="onlbtn" title="see who is on"><i></i>' + n +
     ' player' + (n === 1 ? '' : 's') + ' online</button>' +
     (ogLeft === null ? '' : '<span class="ogleft">' + (ogLeft > 0
       ? ogLeft + ' OG banner' + (ogLeft === 1 ? '' : 's') + ' left'
@@ -3566,7 +3583,7 @@ let onlineCh = null, invCh = null;
 function startPresence() {
   const c = client(); if (!c || !me) return;
   if (onlineCh) { try { onlineCh.unsubscribe(); } catch (e) {} }
-  onlineCh = c.channel('online', { config: { presence: { key: me.id } } });
+  onlineCh = c.channel(chan('online'), { config: { presence: { key: me.id } } });
   onlineCh.on('presence', { event: 'sync' }, () => {
     const st = onlineCh.presenceState();
     online = new Set(Object.keys(st));
@@ -3579,7 +3596,7 @@ function startPresence() {
     if ($('onlhead')) onlineScreen();
   }).subscribe(s => { if (s === 'SUBSCRIBED') onlineCh.track({ id: me.id, name: me.username }); });
   if (invCh) { try { invCh.unsubscribe(); } catch (e) {} }
-  invCh = c.channel('inv-' + me.id);
+  invCh = c.channel(chan('inv-' + me.id));
   invCh
     .on('broadcast', { event: 'invite' }, ({ payload }) => toastInvite(payload))
     .on('broadcast', { event: 'friendreq' }, ({ payload }) => toastMsg((payload && payload.from ? payload.from : 'Someone') + ' sent you a friend request'))
@@ -4237,7 +4254,7 @@ const MP = {
     const c = client(); if (!c) return;
     this.duoLeave();
     this.party = party; this.duoHost = !!isHost;
-    this.duoCh = c.channel('duo-' + party, { config: { presence: { key: me.id }, broadcast: { self: false } } });
+    this.duoCh = c.channel(chan('duo-' + party), { config: { presence: { key: me.id }, broadcast: { self: false } } });
     this.duoCh
       .on('presence', { event: 'sync' }, () => {
         if (!this.duoCh) return;
@@ -4420,7 +4437,7 @@ const MP = {
 
   invite(friendId) {
     const c = client(); if (!c || !this.code) return;
-    const ch = c.channel('inv-' + friendId);
+    const ch = c.channel(chan('inv-' + friendId));
     ch.subscribe(s => {
       if (s === 'SUBSCRIBED') {
         ch.send({ type: 'broadcast', event: 'invite', payload: { code: this.code, from: me.username } });
@@ -4441,7 +4458,7 @@ const MP = {
     // a joiner is sent the host's cfg by broadcast, and startQuick sets its own
     // immediately after this, so resetting here costs nothing either way.
     this.cfg = { format: 'shootout', mode: 20, teamSize: 1 };
-    this.ch = c.channel('lobby-' + code, { config: { presence: { key: me.id }, broadcast: { self: true } } });
+    this.ch = c.channel(chan('lobby-' + code), { config: { presence: { key: me.id }, broadcast: { self: true } } });
     this.ch
       .on('presence', { event: 'sync' }, () => this.syncRoster())
       .on('broadcast', { event: 'cfg' }, ({ payload }) => { if (!this.host) { this.cfg = payload; this.lobby(); } })
@@ -5300,6 +5317,13 @@ show('<h1 class="hero">Code Tiles</h1><div class="waiting">loading\u2026</div>',
   if (!window.supabase) { show('<h1>Offline</h1><p>Could not reach the server. Reload to try again.</p>'); return; }
   bump('open');
   const ok = GUESTDEMO ? false : await loadSession();
+  if (!ok && PREVIEW && !GUESTDEMO) {
+    // the preview seats you as a player so every screen is reachable without an
+    // account. its friends list is empty because it has no profile behind it
+    me = previewMe(); guest = false; friends = [];
+    startPresence(); gchatStart();
+    return home();
+  }
   if (!ok) {
     // no account yet: play first, sign up when there is a run worth keeping
     guest = true;
