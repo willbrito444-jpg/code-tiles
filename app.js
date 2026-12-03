@@ -586,20 +586,35 @@ function bindTargetHover(button) {
 function sfxModeLock() {
   if (!AC || !SFXON) return;
   try {
-    const t = AC.currentTime, o = AC.createOscillator(), v = AC.createGain(), f = AC.createBiquadFilter();
-    o.type = 'triangle';
-    o.frequency.setValueAtTime(460,t);
-    o.frequency.exponentialRampToValueAtTime(1080,t+.038);
-    o.frequency.setValueAtTime(820,t+.045);
-    o.frequency.exponentialRampToValueAtTime(520,t+.13);
-    f.type='lowpass'; f.frequency.value=1900;
-    v.gain.setValueAtTime(.0001,t);
-    v.gain.exponentialRampToValueAtTime(.067,t+.006);
-    v.gain.exponentialRampToValueAtTime(.018,t+.038);
-    v.gain.exponentialRampToValueAtTime(.075,t+.05);
-    v.gain.exponentialRampToValueAtTime(.0001,t+.145);
-    o.connect(f); f.connect(v); v.connect(AC.destination);
-    o.start(t); o.stop(t+.15);
+    const t = AC.currentTime;
+    // A quick acquisition zip, then a definite, pitched electronic latch.
+    const zip = AC.createOscillator(), zv = AC.createGain();
+    zip.type = 'triangle';
+    zip.frequency.setValueAtTime(540,t);
+    zip.frequency.exponentialRampToValueAtTime(1280,t+.046);
+    zv.gain.setValueAtTime(.0001,t);
+    zv.gain.exponentialRampToValueAtTime(.043,t+.005);
+    zv.gain.exponentialRampToValueAtTime(.0001,t+.052);
+    zip.connect(zv); zv.connect(AC.destination);
+    zip.start(t); zip.stop(t+.054);
+
+    // Both tones engage together: a solid lock, not another rising chirp.
+    const at = t+.056, mix = AC.createGain(), f = AC.createBiquadFilter();
+    f.type = 'lowpass'; f.frequency.value = 2200; f.Q.value = .7;
+    mix.gain.setValueAtTime(.0001,at);
+    mix.gain.exponentialRampToValueAtTime(.12,at+.005);
+    mix.gain.exponentialRampToValueAtTime(.065,at+.028);
+    mix.gain.setValueAtTime(.065,at+.064);
+    mix.gain.exponentialRampToValueAtTime(.0001,at+.09);
+    f.connect(mix); mix.connect(AC.destination);
+    [340, 680, 1360].forEach((hz,i) => {
+      const o = AC.createOscillator(), v = AC.createGain();
+      o.type = i === 0 ? 'triangle' : 'sine';
+      o.frequency.setValueAtTime(hz,at);
+      v.gain.value = [.68,.36,.11][i];
+      o.connect(v); v.connect(f);
+      o.start(at); o.stop(at+.095);
+    });
   } catch(e) {}
 }
 function uiClick(e) {
