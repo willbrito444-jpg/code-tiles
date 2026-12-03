@@ -1633,3 +1633,10 @@ body::before { position:fixed; inset:-384px 0 0; z-index:0; opacity:.18; }
 @media (prefers-reduced-motion:reduce) {
   body::before, #field::before { animation:none; }
 }
+
+
+/* Hide the gameplay canvas behind the translucent home menu: the
+   hit-zone stripe and key hints belong to gameplay, not the menu. */
+#field:has(> #msg:has(> #topbar):not([style*="display: none"])) > #c {
+  visibility:hidden;
+}
