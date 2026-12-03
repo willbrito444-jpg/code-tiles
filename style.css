@@ -1362,3 +1362,42 @@ button.onl:hover i { box-shadow:0 0 10px #4ade80; }
 .pvtag{display:inline-block;font-size:9px;font-weight:700;letter-spacing:.12em;
   padding:2px 7px;border-radius:999px;margin-right:8px;vertical-align:middle;
   color:#ffd666;background:rgba(255,214,102,.12);border:1px solid rgba(255,214,102,.4)}
+
+
+/* Preview experiment 02: Start targeting effect only. Idle styling is unchanged. */
+#msg:has(> #topbar) #go.primary::after {
+  content:""; position:absolute; inset:-7px -4px; pointer-events:none;
+  opacity:0; transform:scale(.86,.75);
+  background:
+    linear-gradient(#a6ffbe,#a6ffbe) left top/10px 1px,
+    linear-gradient(#a6ffbe,#a6ffbe) left top/1px 8px,
+    linear-gradient(#a6ffbe,#a6ffbe) right top/10px 1px,
+    linear-gradient(#a6ffbe,#a6ffbe) right top/1px 8px,
+    linear-gradient(#a6ffbe,#a6ffbe) left bottom/10px 1px,
+    linear-gradient(#a6ffbe,#a6ffbe) left bottom/1px 8px,
+    linear-gradient(#a6ffbe,#a6ffbe) right bottom/10px 1px,
+    linear-gradient(#a6ffbe,#a6ffbe) right bottom/1px 8px,
+    linear-gradient(90deg,transparent,#4ade80,transparent) center top/30% 1px,
+    linear-gradient(90deg,transparent,#4ade80,transparent) center bottom/30% 1px;
+  background-repeat:no-repeat;
+  filter:drop-shadow(0 0 3px #4ade80);
+  transition:opacity .14s ease,transform .2s cubic-bezier(.2,.8,.25,1);
+}
+@media (hover:hover) and (pointer:fine) {
+  #msg:has(> #topbar) #go.primary:hover::after {
+    opacity:1; transform:scale(1);
+    animation:ct-target-lock .32s cubic-bezier(.2,.7,.25,1) both;
+  }
+}
+#msg:has(> #topbar) #go.primary:focus-visible::after {
+  opacity:1; transform:scale(1);
+}
+@keyframes ct-target-lock {
+  0% { opacity:.25; transform:scale(.86,.7); }
+  45% { opacity:1; transform:scale(1,1.23); }
+  62% { opacity:.55; }
+  100% { opacity:1; transform:scale(1); }
+}
+@media (prefers-reduced-motion:reduce) {
+  #msg:has(> #topbar) #go.primary::after { transition:none; animation:none!important; }
+}
