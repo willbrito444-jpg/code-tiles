@@ -677,7 +677,6 @@ function hud() {
 }
 function addTile() { let lane; do { lane = Math.floor(rng() * LANES); } while (lane === lastLane && rng() < .6); lastLane = lane; tiles.push(lane); }
 function startRun(opts) {
-  stopModeAnnouncement();
   lbMode = DURATION; lbFresh = false;
   opts = opts || {};
   audioOn();
@@ -2948,46 +2947,11 @@ function setMode(d) {
   const m = $('mascot'); if (m) { m.textContent = { 10: '\uD83C\uDFCE\uFE0F', 20: '\uD83D\uDC07', 30: '\uD83D\uDC22' }[d]; m.className = 'm' + d; }
   loadBest(); timeLeft = DURATION; hud(); renderLb();
 }
-// Preview: a duration announcer on deliberate home-menu selections only.
-let modeAnnouncement = null;
-function stopModeAnnouncement() {
-  if (!modeAnnouncement) return;
-  modeAnnouncement = null;
-  try { window.speechSynthesis.cancel(); } catch (e) {}
-}
-function announceMode(d) {
-  if (!SFXON || !window.speechSynthesis || !window.SpeechSynthesisUtterance) return;
-  const line = { 10: 'Ten seconds!', 20: 'Twenty seconds!', 30: 'Thirty seconds!' }[d];
-  if (!line) return;
-  try {
-    stopModeAnnouncement();
-    const utterance = new SpeechSynthesisUtterance(line);
-    const voices = window.speechSynthesis.getVoices().filter(v => /^en(-|_)/i.test(v.lang) && v.localService);
-    const voice = voices.find(v => /Daniel|Alex|Arthur|Oliver|Aaron|Tom|Guy|David|Mark|James|George/i.test(v.name))
-      || voices.find(v => v.default) || voices[0];
-    if (!voice) return; // do not send speech to a network voice
-    utterance.voice = voice;
-    utterance.lang = voice.lang;
-    utterance.pitch = .72;
-    utterance.rate = .88;
-    utterance.volume = .8;
-    modeAnnouncement = utterance;
-    utterance.onend = utterance.onerror = () => {
-      if (modeAnnouncement === utterance) modeAnnouncement = null;
-    };
-    window.speechSynthesis.speak(utterance);
-  } catch (e) { modeAnnouncement = null; }
-}
 function bindModes() {
-  document.querySelectorAll('#modes button').forEach(b => b.addEventListener('click', () => {
-    const d = +b.dataset.d;
-    setMode(d);
-    if (onHome) announceMode(d);
-    field.focus();
-  }));
+  document.querySelectorAll('#modes button').forEach(b => b.addEventListener('click', () => { setMode(+b.dataset.d); field.focus(); }));
 }
 let onHome = false;
-function show(html, top) { stopModeAnnouncement(); msg.innerHTML = html; msg.className = top ? 'top' : ''; msg.style.display = 'flex'; onHome = false; escHint(true); }
+function show(html, top) { msg.innerHTML = html; msg.className = top ? 'top' : ''; msg.style.display = 'flex'; onHome = false; escHint(true); }
 // the same corner on every screen, and a tap target for phones, which have no Esc key
 function escHint(on) {
   let e = $('escq');
