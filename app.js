@@ -1195,7 +1195,8 @@ function sfxPaper() {
     }
     const src = AC.createBufferSource(); src.buffer = buf;
     const bp = AC.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = 2600; bp.Q.value = 0.7;
-    const g = AC.createGain(); g.gain.value = 0.29;
+    // half what it was: a page turn should be felt, not announced
+    const g = AC.createGain(); g.gain.value = 0.145;
     src.connect(bp); bp.connect(g); g.connect(AC.destination); src.start();
   } catch (e) {}
 }
