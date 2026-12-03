@@ -62,14 +62,14 @@ const THEMES = [
   { id: 'tags', name: 'Tags', g: ['<', '/', '>'] },
   { id: 'arrows', name: 'Arrows', g: ['←', '↓', '→'] },
   { id: 'shell', name: 'Shell', g: ['$', '~', '>'] },
-  { id: 'logic', name: 'Logic', g: ['&', '|', '!'] },
-  { id: 'math', name: 'Math', g: ['+', '-', '*'] },
-  { id: 'dots', name: 'Punctuation', g: [';', ':', '.'] },
+  { id: 'logic', name: 'Logic', g: ['∧', '∨', '¬'] },
+  { id: 'math', name: 'Math', g: ['+', '−', '×'] },
+  { id: 'dots', name: 'Punctuation', g: ['!', '?', '…'] },
   { id: 'greek', name: 'Greek', g: ['π', 'λ', 'Ω'] },
   { id: 'calc', name: 'Calculus', g: ['∫', '∑', '√'] },
   { id: 'sets', name: 'Sets', g: ['∈', '∪', '∅'] },
   { id: 'cards', name: 'Cards', g: ['♠', '♥', '♦'] },
-  { id: 'chess', name: 'Chess', g: ['♞', '♜', '♝'] },
+  { id: 'chess', name: 'Chess', g: ['♞', '♜', '♛'] },
   { id: 'pets', name: 'Pets', m: 1, g: ['🐱', '🐶', '🐰'] },
   { id: 'farm', name: 'Farm', m: 1, g: ['🐮', '🐷', '🐔'] },
   { id: 'wild', name: 'Wild', m: 1, g: ['🦊', '🐼', '🐸'] },
@@ -786,6 +786,58 @@ function finish() {
   if (onRoundEnd) { const cb = onRoundEnd; onRoundEnd = null; cb(score); return; }
   soloResult(pb, logging);
 }
+// Preview tile finish: render the three lane textures once per look/size.
+// Movement and opacity are still driven by the existing game engine.
+let ctTileCacheKey = '', ctTileCache = [];
+function polishedTile(lane, width) {
+  const h = TILE_H - 6, density = Math.min(dpr || 1, 2);
+  const key = [width, density, THEME, PALETTE, ...COL, ...GLYPH, GMONO].join('|');
+  if (key !== ctTileCacheKey) { ctTileCacheKey = key; ctTileCache = []; }
+  if (ctTileCache[lane]) return ctTileCache[lane];
+  const image = document.createElement('canvas');
+  image.width = Math.max(1, Math.ceil(width * density)); image.height = Math.ceil(h * density);
+  const p = image.getContext('2d');
+  if (!p) return null;
+  p.setTransform(image.width / width, 0, 0, image.height / h, 0, 0);
+  const colour = COL[lane], radius = Math.min(10, width / 2, h / 2);
+  const path = (x,y,w,hh,r) => roundRect2(p,x,y,w,hh,Math.max(0,Math.min(r,w/2,hh/2)));
+  // Coloured glass body, broad upper reflection and darker lower bevel.
+  path(0,0,width,h,radius); p.save(); p.clip();
+  p.fillStyle = colour; p.fillRect(0,0,width,h);
+  const glass = p.createLinearGradient(0,0,0,h);
+  glass.addColorStop(0,'rgba(255,255,255,.43)');
+  glass.addColorStop(.11,'rgba(255,255,255,.19)');
+  glass.addColorStop(.42,'rgba(255,255,255,.07)');
+  glass.addColorStop(.51,'rgba(0,0,0,.05)');
+  glass.addColorStop(.90,'rgba(0,0,0,.19)');
+  glass.addColorStop(1,'rgba(0,0,0,.28)');
+  p.fillStyle=glass; p.fillRect(0,0,width,h);
+  const side = p.createLinearGradient(0,0,width,0);
+  side.addColorStop(0,'rgba(255,255,255,.13)');
+  side.addColorStop(.45,'rgba(255,255,255,0)');
+  side.addColorStop(1,'rgba(0,0,0,.11)');
+  p.fillStyle=side; p.fillRect(0,0,width,h);
+  p.restore();
+  p.lineWidth=1.5; p.strokeStyle='rgba(255,255,255,.48)';
+  path(.75,.75,width-1.5,h-1.5,radius-1); p.stroke();
+  if (width>24) {
+    p.lineWidth=1; p.strokeStyle='rgba(255,255,255,.5)';
+    p.beginPath(); p.moveTo(10,3); p.lineTo(width-10,3); p.stroke();
+    p.strokeStyle='rgba(0,0,0,.26)';
+    p.beginPath(); p.moveTo(10,h-3); p.lineTo(width-10,h-3); p.stroke();
+  }
+  const size=Math.min(43, width*.67);
+  p.font="800 "+size+"px 'JetBrains Mono',ui-monospace,monospace";
+  p.textAlign='center'; p.textBaseline='middle';
+  p.fillStyle='rgba(5,13,22,.8)';
+  if (GMONO) p.filter=MONO;
+  p.fillText(GLYPH[lane],width/2,h/2,Math.max(1,width-12));
+  p.filter='none';
+  ctTileCache[lane]=image;
+  return image;
+}
+// A web font can finish loading after the first menu frame.
+if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => { ctTileCacheKey=''; });
 function draw() {
   ctx.clearRect(0, 0, W, H);
   const lw = W / LANES;
@@ -800,12 +852,10 @@ function draw() {
     const y = baseY - i * TILE_H - offset; if (y + TILE_H < 0) break;
     const lane = tiles[i], x = laneX(lane) + 4, w = lw - 8, c = COL[lane];
     ctx.globalAlpha = i === 0 ? 1 : Math.max(.35, 1 - i * .12);
-    const g = ctx.createLinearGradient(0, y, 0, y + TILE_H); g.addColorStop(0, c); g.addColorStop(1, c + '99');
-    ctx.fillStyle = g; roundRect(x, y, w, TILE_H - 6, 10); ctx.fill();
-    ctx.fillStyle = 'rgba(0,0,0,.55)'; ctx.font = "800 40px 'JetBrains Mono',ui-monospace,monospace";
-    if (GMONO) ctx.filter = MONO;
-    ctx.fillText(GLYPH[lane], x + w / 2, y + TILE_H / 2 - 3);
-    if (GMONO) ctx.filter = 'none';
+    if (w <= 2) { ctx.globalAlpha = 1; continue; }
+    const artwork = polishedTile(lane, w);
+    if (artwork) ctx.drawImage(artwork, x, y, w, TILE_H - 6);
+    else { ctx.fillStyle = c; roundRect(x, y, w, TILE_H - 6, 10); ctx.fill(); }
     if (i === 0 && freeze <= 0) { ctx.strokeStyle = '#fff'; ctx.lineWidth = 3; roundRect(x, y, w, TILE_H - 6, 10); ctx.stroke(); ctx.lineWidth = 1; }
     ctx.globalAlpha = 1;
   }
