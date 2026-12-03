@@ -624,8 +624,7 @@ function uiClick(e) {
   if (b.id === 'newsview' || b.classList.contains('npg')) return;   // the paper makes its own sound
   if (BACKBTN.has(b.id)) sfxBack();
   else if (b.matches('#modes button[data-d], .dmbtn[data-dm]')) sfxModeLock();
-  else if (b.id === 'dfind') sfxFindPulse();
-  else if (b.id === 'go' || b.id === 'startm') sfxStart();
+  else if (b.id === 'go' || b.id === 'startm' || b.id === 'dfind') sfxStart();
   else sfxPress();
 }
 // one reusable slice of white noise: the grit behind drums, punches and clicks
