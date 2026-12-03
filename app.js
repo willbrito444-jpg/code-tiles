@@ -1184,37 +1184,20 @@ const NEWS_HTML = () => '<div id="news"><h4>\ud83d\udce3 NEWS</h4><ul>' +
 // the news lays over the home screen rather than replacing it, so the page you were
 // looking at carries on moving behind the paper
 let newsAt = 0, newsDir = 1;
-// Granular paper crinkles: irregular little folds, not a single noise whoosh.
-function sfxPaper(opening = false) {
-  if (!AC || !SFXON) return;
+// a sheet of paper being turned: a short burst of noise, shaped and gone
+function sfxPaper() {
   try {
-    const duration = opening ? .52 : .25;
-    const folds = opening
-      ? [[.008,.035,.52],[.055,.061,.77],[.118,.042,.48],[.176,.085,.9],[.27,.048,.51],[.327,.076,.78],[.425,.064,.35]]
-      : [[.004,.04,.55],[.046,.062,.85],[.121,.047,.48],[.181,.054,.3]];
-    const buf = AC.createBuffer(1,Math.ceil(AC.sampleRate*duration),AC.sampleRate);
-    const data = buf.getChannelData(0);
-    let prev=0;
-    for(let i=0;i<data.length;i++){
-      const t=i/AC.sampleRate, white=Math.random()*2-1;
-      let env=0;
-      for(const [start,len,amp] of folds){
-        const p=(t-start)/len;
-        if(p>=0 && p<1) env+=amp*Math.min(1,p*15)*Math.pow(1-p,1.4);
-      }
-      // Small jagged fluctuations imitate overlapping dry paper fibres.
-      const crackle=Math.random()<.065?1.8: .72+Math.random()*.28;
-      data[i]=(.68*white+.32*(white-prev))*env*crackle;
-      prev=white;
+    if (!AC || !SFXON) return;
+    const n = 0.17, buf = AC.createBuffer(1, (AC.sampleRate * n) | 0, AC.sampleRate), d = buf.getChannelData(0);
+    for (let i = 0; i < d.length; i++) {
+      const t = i / d.length;
+      d[i] = (Math.random() * 2 - 1) * Math.pow(1 - t, 2.4) * (0.35 + 0.65 * Math.sin(t * 7));
     }
-    const src=AC.createBufferSource(), hp=AC.createBiquadFilter(), lp=AC.createBiquadFilter(), gain=AC.createGain();
-    src.buffer=buf;
-    hp.type='highpass'; hp.frequency.value=680;
-    lp.type='lowpass'; lp.frequency.value=5800;
-    gain.gain.value=opening?.37:.27;
-    src.connect(hp);hp.connect(lp);lp.connect(gain);gain.connect(AC.destination);
-    src.start();
-  } catch(e) {}
+    const src = AC.createBufferSource(); src.buffer = buf;
+    const bp = AC.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = 2600; bp.Q.value = 0.7;
+    const g = AC.createGain(); g.gain.value = 0.29;
+    src.connect(bp); bp.connect(g); g.connect(AC.destination); src.start();
+  } catch (e) {}
 }
 function newsPaper() {
   const n = NEWS[newsAt];
@@ -1246,7 +1229,7 @@ function newsScreen(i) {
   } else {
     ov.classList.remove('news-opening','news-flight');
   }
-  audioOn(); sfxPaper(opening);
+  audioOn(); sfxPaper();
   ov.innerHTML = newsPaper() +
     '<div class="nhint"><kbd>\u2190</kbd> <kbd>\u2192</kbd> to turn the page \u00b7 <kbd>Esc</kbd> to close</div>';
   if (opening && ov.classList.contains('news-opening')) {
