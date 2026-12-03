@@ -1597,3 +1597,39 @@ button.onl:hover i { box-shadow:0 0 10px #4ade80; }
   .colmain:has(> .ct-reveal) > .matchend,
   .colmain:has(> .ct-reveal) > .revealctl { animation:none!important; opacity:1!important; transform:none!important; }
 }
+
+
+/* Preview experiment 06: ambient code fragments and tile settings polish.
+   Decorative layers do not accept inputs and never change the tile positions. */
+body::before, #field::before {
+  content:""; pointer-events:none;
+  background-image:url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20width%3D%22336%22%20height%3D%22384%22%20viewBox%3D%220%200%20336%20384%22%3E%3Cg%20fill%3D%22none%22%20stroke-width%3D%221.2%22%3E%3Crect%20x%3D%2222%22%20y%3D%2220%22%20width%3D%2272%22%20height%3D%2245%22%20rx%3D%227%22%20stroke%3D%22%235cc8ff%22%20fill%3D%22%235cc8ff%22%20fill-opacity%3D%22.055%22%20transform%3D%22rotate(-8%2058%2042)%22%2F%3E%3Crect%20x%3D%22213%22%20y%3D%22116%22%20width%3D%2287%22%20height%3D%2251%22%20rx%3D%227%22%20stroke%3D%22%23c084fc%22%20fill%3D%22%23c084fc%22%20fill-opacity%3D%22.055%22%20transform%3D%22rotate(9%20256%20142)%22%2F%3E%3Crect%20x%3D%2280%22%20y%3D%22270%22%20width%3D%2280%22%20height%3D%2248%22%20rx%3D%227%22%20stroke%3D%22%23ffa657%22%20fill%3D%22%23ffa657%22%20fill-opacity%3D%22.055%22%20transform%3D%22rotate(-7%20120%20294)%22%2F%3E%3C%2Fg%3E%3Cg%20font-family%3D%22monospace%22%20font-weight%3D%22bold%22%20text-anchor%3D%22middle%22%20font-size%3D%2224%22%3E%3Ctext%20x%3D%2258%22%20y%3D%2250%22%20fill%3D%22%235cc8ff%22%20transform%3D%22rotate(-8%2058%2042)%22%3E%E2%88%AB%3C%2Ftext%3E%3Ctext%20x%3D%22256%22%20y%3D%22150%22%20fill%3D%22%23c084fc%22%20transform%3D%22rotate(9%20256%20142)%22%3E%CE%BB%3C%2Ftext%3E%3Ctext%20x%3D%22120%22%20y%3D%22302%22%20fill%3D%22%23ffa657%22%20transform%3D%22rotate(-7%20120%20294)%22%3E%5B%20%5D%3C%2Ftext%3E%3Ctext%20x%3D%22170%22%20y%3D%22105%22%20fill%3D%22%236a859b%22%20font-size%3D%2215%22%3E%E2%88%91%3C%2Ftext%3E%3Ctext%20x%3D%2232%22%20y%3D%22194%22%20fill%3D%22%2369839a%22%20font-size%3D%2218%22%3E%E2%86%94%3C%2Ftext%3E%3Ctext%20x%3D%22302%22%20y%3D%22258%22%20fill%3D%22%238e7da9%22%20font-size%3D%2221%22%3E%E2%88%9A%3C%2Ftext%3E%3Ctext%20x%3D%22236%22%20y%3D%22355%22%20fill%3D%22%2373869c%22%20font-size%3D%2216%22%3E%E2%99%A0%3C%2Ftext%3E%3Ctext%20x%3D%22145%22%20y%3D%22224%22%20fill%3D%22%23a08a76%22%20font-size%3D%2214%22%3E%7B%20%7D%3C%2Ftext%3E%3C%2Fg%3E%3Cg%20stroke%3D%22%2375879b%22%20opacity%3D%22.46%22%3E%3Cpath%20d%3D%22M130%2037h12m-6-6v12M272%2049h8m-4-4v8M40%20343h8m-4-4v8M191%20189h8m-4-4v8%22%2F%3E%3C%2Fg%3E%3C%2Fsvg%3E");
+  background-repeat:repeat; background-size:336px 384px;
+  animation:ct-ambient-drift 40s linear infinite;
+}
+body::before { position:fixed; inset:-384px 0 0; z-index:0; opacity:.18; }
+#field { isolation:isolate; }
+#field::before { position:absolute; inset:-384px 0 0; z-index:-1; opacity:.055; }
+/* On the home menu the pattern is clearer, but on the playing field it is faint. */
+#field:has(> #msg:has(> #topbar):not([style*="display: none"]))::before {
+  opacity:.20;
+}
+#msg:has(> #topbar) {
+  background:rgba(10,13,18,.48);
+  backdrop-filter:none;
+}
+@keyframes ct-ambient-drift { from { transform:translateY(0); } to { transform:translateY(384px); } }
+#thm .thmpick .thmg i {
+  width:30px; height:30px; line-height:28px; font-size:17px;
+  border:1px solid rgba(225,238,255,.24);
+  background:linear-gradient(165deg,#536174 0%,#354253 43%,#242e3b 100%);
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.17),inset 0 -2px 0 rgba(0,0,0,.25);
+}
+#thm .thmpick .thmn { margin-top:1px; }
+@media (hover:hover) and (pointer:fine) {
+  #thm .thmpick:hover { border-color:var(--acc); }
+}
+@media (max-width:600px) { body::before { display:none; } }
+@media (prefers-reduced-motion:reduce) {
+  body::before, #field::before { animation:none; }
+}
