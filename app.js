@@ -555,13 +555,61 @@ function sfxPress() {
 // one listener per container beats a line in every handler: anything you press off the
 // board answers back, and the button that starts a run answers differently
 const BACKBTN = new Set(['bk', 'dcan', 'ivx', 'mateoff']);
+// Same acquisition chirp on Start and Find opponent(s)/players.
+function bindTargetHover(button) {
+  if (!button) return;
+  let lastHover = -Infinity;
+  button.addEventListener('pointerenter', e => {
+    if (e.pointerType !== 'mouse' && e.pointerType !== 'pen') return;
+    if (!SFXON || !AC || AC.state !== 'running' || performance.now() - lastHover < 250) return;
+    lastHover = performance.now();
+    try {
+      const t = AC.currentTime;
+      const o = AC.createOscillator(), v = AC.createGain(), f = AC.createBiquadFilter();
+      o.type = 'triangle';
+      o.frequency.setValueAtTime(440, t);
+      o.frequency.exponentialRampToValueAtTime(960, t + .055);
+      o.frequency.setValueAtTime(1240, t + .067);
+      o.frequency.exponentialRampToValueAtTime(790, t + .135);
+      f.type = 'lowpass'; f.frequency.value = 2500;
+      v.gain.setValueAtTime(.0001, t);
+      v.gain.exponentialRampToValueAtTime(.055, t + .008);
+      v.gain.exponentialRampToValueAtTime(.018, t + .06);
+      v.gain.exponentialRampToValueAtTime(.048, t + .074);
+      v.gain.exponentialRampToValueAtTime(.0001, t + .15);
+      o.connect(f); f.connect(v); v.connect(AC.destination);
+      o.start(t); o.stop(t + .16);
+    } catch (e) {}
+  });
+}
+// Short electronic selection confirmation, distinct from the Start pulse.
+function sfxModeLock() {
+  if (!AC || !SFXON) return;
+  try {
+    const t = AC.currentTime, o = AC.createOscillator(), v = AC.createGain(), f = AC.createBiquadFilter();
+    o.type = 'triangle';
+    o.frequency.setValueAtTime(460,t);
+    o.frequency.exponentialRampToValueAtTime(1080,t+.038);
+    o.frequency.setValueAtTime(820,t+.045);
+    o.frequency.exponentialRampToValueAtTime(520,t+.13);
+    f.type='lowpass'; f.frequency.value=1900;
+    v.gain.setValueAtTime(.0001,t);
+    v.gain.exponentialRampToValueAtTime(.067,t+.006);
+    v.gain.exponentialRampToValueAtTime(.018,t+.038);
+    v.gain.exponentialRampToValueAtTime(.075,t+.05);
+    v.gain.exponentialRampToValueAtTime(.0001,t+.145);
+    o.connect(f); f.connect(v); v.connect(AC.destination);
+    o.start(t); o.stop(t+.15);
+  } catch(e) {}
+}
 function uiClick(e) {
   const b = e.target && e.target.closest ? e.target.closest('button') : null;
   if (!b || b.disabled || REPLAY) return;
   audioOn();
   if (b.id === 'newsview' || b.classList.contains('npg')) return;   // the paper makes its own sound
   if (BACKBTN.has(b.id)) sfxBack();
-  else if (b.id === 'go' || b.id === 'startm') sfxStart();
+  else if (b.matches('#modes button[data-d], .dmbtn[data-dm]')) sfxModeLock();
+  else if (b.id === 'go' || b.id === 'startm' || b.id === 'dfind') sfxStart();
   else sfxPress();
 }
 // one reusable slice of white noise: the grit behind drums, punches and clicks
@@ -3772,31 +3820,7 @@ function home() {
     '<p><a href="#" id="bug" class="bugl">\ud83d\udc1b report a bug</a>' +
     ' \u00b7 <a href="#" id="priv" class="bugl">privacy</a></p>', true);
   $('go').onclick = () => startRun();
-  // Preview experiment 02: a quiet target-lock chirp, only on home Start hover.
-  // Browsers require a prior user gesture for audio; reuse the existing context.
-  let ctStartHoverSound = -Infinity;
-  $('go').addEventListener('pointerenter', e => {
-    if (e.pointerType !== 'mouse' && e.pointerType !== 'pen') return;
-    if (!SFXON || !AC || AC.state !== 'running' || performance.now() - ctStartHoverSound < 250) return;
-    ctStartHoverSound = performance.now();
-    try {
-      const t = AC.currentTime;
-      const o = AC.createOscillator(), v = AC.createGain(), f = AC.createBiquadFilter();
-      o.type = 'triangle';
-      o.frequency.setValueAtTime(440, t);
-      o.frequency.exponentialRampToValueAtTime(960, t + .055);
-      o.frequency.setValueAtTime(1240, t + .067);
-      o.frequency.exponentialRampToValueAtTime(790, t + .135);
-      f.type = 'lowpass'; f.frequency.value = 2500;
-      v.gain.setValueAtTime(.0001, t);
-      v.gain.exponentialRampToValueAtTime(.055, t + .008);
-      v.gain.exponentialRampToValueAtTime(.018, t + .06);
-      v.gain.exponentialRampToValueAtTime(.048, t + .074);
-      v.gain.exponentialRampToValueAtTime(.0001, t + .15);
-      o.connect(f); f.connect(v); v.connect(AC.destination);
-      o.start(t); o.stop(t + .16);
-    } catch (e) {}
-  });
+  bindTargetHover($('go'));
   $('tut').onclick = () => TUT.start();
   const spb = $('spec');
   if (spb) spb.onclick = () => specDesktop() ? spectateScreen() : wantLaptop('Analyse');
@@ -4244,7 +4268,7 @@ const MP = {
     $('bk').onclick = () => { this.qmStop(); this.clearParty(); this.leave(); PRACTICE ? practiceMenu() : home(); };
     document.querySelectorAll('[data-dm]').forEach(b => b.onclick = () => { this.duelMode = +b.dataset.dm; this.renderDuel('idle'); });
     const f = $('dfind');
-    if (f) { f.onclick = () => this.search();
+    if (f) { bindTargetHover(f); f.onclick = () => this.search();
       if (state === 'idle' && !this.duelMode) f.insertAdjacentHTML('afterend',
         '<p class="anynote">any \u00b7 takes whichever time gets you a game soonest</p>'); }
     const mi = $('mateinv'); if (mi) mi.onclick = () => this.matePicker();
