@@ -151,21 +151,50 @@ function audioOn() { try { if (!AC) AC = new (window.AudioContext || window.webk
 function sfxFound() { beep(660, .1, 'triangle', .12); setTimeout(() => beep(990, .14, 'triangle', .12), 120); }
 // someone dropped into your lobby: quieter than 'found', it is not your cue to do anything
 function sfxJoin() { beep(520, .07, 'triangle', .09); setTimeout(() => beep(700, .1, 'triangle', .09), 90); }
-// the button that starts a run gets a charge: the same climb as before, just lower and
-// less bright, so it reads as a wind-up rather than a chirp
+// Start confirmation: a restrained cinematic system engagement.
+// A low impact, a short mechanical sweep and a quiet digital confirmation.
 function sfxStart() {
   if (!AC || !SFXON) return;
   try {
-    const t = AC.currentTime, o = AC.createOscillator(), f = AC.createBiquadFilter(), v = AC.createGain();
-    o.type = 'sawtooth';
-    o.frequency.setValueAtTime(85, t); o.frequency.exponentialRampToValueAtTime(470, t + 0.26);
-    f.type = 'lowpass'; f.Q.value = 1.2;
-    f.frequency.setValueAtTime(380, t); f.frequency.exponentialRampToValueAtTime(2800, t + 0.26);
-    v.gain.setValueAtTime(0.0001, t);
-    v.gain.exponentialRampToValueAtTime(0.21, t + 0.2);
-    v.gain.exponentialRampToValueAtTime(0.0001, t + 0.42);
-    o.connect(f); f.connect(v); v.connect(AC.destination);
-    o.start(t); o.stop(t + 0.44);
+    const t = AC.currentTime;
+    // The low, descending impact: audible on laptop speakers without a harsh buzz.
+    const bass = AC.createOscillator(), bv = AC.createGain();
+    bass.type = 'sine';
+    bass.frequency.setValueAtTime(155, t);
+    bass.frequency.exponentialRampToValueAtTime(58, t + .24);
+    bv.gain.setValueAtTime(.0001, t);
+    bv.gain.exponentialRampToValueAtTime(.19, t + .012);
+    bv.gain.exponentialRampToValueAtTime(.0001, t + .36);
+    bass.connect(bv); bv.connect(AC.destination);
+    bass.start(t); bass.stop(t + .38);
+
+    // A filtered air/mechanical transient, no downloaded sound or long tail.
+    const len = Math.ceil(AC.sampleRate * .27);
+    const buf = AC.createBuffer(1, len, AC.sampleRate), data = buf.getChannelData(0);
+    for (let i = 0; i < len; i++) data[i] = Math.random() * 2 - 1;
+    const air = AC.createBufferSource(), af = AC.createBiquadFilter(), av = AC.createGain();
+    air.buffer = buf; af.type = 'bandpass'; af.Q.value = .85;
+    af.frequency.setValueAtTime(2100, t);
+    af.frequency.exponentialRampToValueAtTime(440, t + .23);
+    av.gain.setValueAtTime(.0001, t);
+    av.gain.exponentialRampToValueAtTime(.075, t + .009);
+    av.gain.exponentialRampToValueAtTime(.0001, t + .25);
+    air.connect(af); af.connect(av); av.connect(AC.destination);
+    air.start(t); air.stop(t + .26);
+
+    // A muted digital lock, two closely spaced tones that settle rather than rise.
+    [0, 1].forEach(i => {
+      const at = t + .10 + i * .062;
+      const o = AC.createOscillator(), v = AC.createGain();
+      o.type = 'triangle';
+      o.frequency.setValueAtTime(i ? 480 : 720, at);
+      o.frequency.exponentialRampToValueAtTime(i ? 450 : 660, at + .045);
+      v.gain.setValueAtTime(.0001, at);
+      v.gain.exponentialRampToValueAtTime(i ? .046 : .055, at + .006);
+      v.gain.exponentialRampToValueAtTime(.0001, at + .09);
+      o.connect(v); v.connect(AC.destination);
+      o.start(at); o.stop(at + .10);
+    });
   } catch (e) {}
 }
 // backing out is not the same gesture as choosing something, so it does not get the same
