@@ -863,7 +863,6 @@ function draw() {
   }
   ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
   const baseY = H * .65 - TILE_H / 2;
-  ctx.fillStyle = 'rgba(255,255,255,.05)'; ctx.fillRect(0, baseY - 4, W, TILE_H + 2);
   for (let i = 0; i < tiles.length; i++) {
     const y = baseY - i * TILE_H - offset; if (y + TILE_H < 0) break;
     const lane = tiles[i], x = laneX(lane) + 4, w = lw - 8, c = COL[lane];
@@ -1586,7 +1585,6 @@ function specBoard(sl, t) {
   }
   c.textAlign = 'center'; c.textBaseline = 'middle';
   const baseY = h * .66 - th / 2;
-  c.fillStyle = 'rgba(255,255,255,.05)'; c.fillRect(0, baseY - 3, w, th + 2);
   const scale = th / TILE_H;
   for (let i = 0; i < 14; i++) {
     const lane = sl.sim.lanes[st.s + i];
